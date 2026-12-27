@@ -1,5 +1,8 @@
 import { formatReplyText, parseReplyText } from "./lib/commentAuthor";
 import { isQuestionLineMarker, lineGroupKey } from "./lib/selectionDuration";
+import { momentFieldsOf, type MomentFields } from "./lib/momentFields";
+import { markerWireKind } from "./lib/markersJson";
+import { mediaFsPath } from "./lib/mediaPath";
 
 // tb_1794800630_73214_1: резка in/out для выгрузок (XMEML, txt, EDL). Скобки
 // монтажа и черта вопроса агента (qmat_<вопрос>_in/_out) — два слоя: каждый
@@ -271,9 +274,11 @@ export function exportMarkersToSrtV2(markers: SrtExportable[]): string {
     .join("\n\n") + "\n";
 }
 
-interface SidecarMarker {
+interface SidecarMarker extends MomentFields {
   marker_id: string;
   kind: string;
+  /** Шаг 3: approve или return (вид маркера favorite или negative, в обмене исходный вид). */
+  event_kind?: string;
   start_sec: number;
   end_sec: number;
   anchor_sec: number;
@@ -308,12 +313,13 @@ export function exportToSidecar(
   const sidecar = {
     sos_version: "0.3",
     source: "cut_player",
-    media_path: mediaPath,
+    // Путь к файлу, не адрес плеера: в адресе loopback-токен, и по нему видео не открыть.
+    media_path: mediaFsPath(mediaPath) ?? "",
     content_hash: contentHash,
     generated_at: new Date().toISOString(),
     markers: markers.map((m) => ({
       marker_id: m.marker_id,
-      kind: m.kind,
+      kind: markerWireKind(m),
       start_sec: m.start_sec,
       end_sec: m.end_sec,
       anchor_sec: m.anchor_sec,
@@ -323,6 +329,9 @@ export function exportToSidecar(
       reply_to: m.reply_to || "",
       created_at: m.created_at || "",
       question_id: m.question_id || "",
+      // Шаг 2 «общего контракта» (tb_1798301940_26771_2): необязательные поля момента пишутся
+      // только когда они есть у маркера; заглушка project_id cut_demo наружу не уходит.
+      ...momentFieldsOf(m),
     })),
     provisional_events: provisionalEvents.map((e) => ({
       provisional_event_id: e.provisional_event_id,

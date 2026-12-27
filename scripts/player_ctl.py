@@ -5,14 +5,17 @@ The operator says "запусти плеер" / "покажи моменты 812
 This is the button for that: it starts the app, puts a command file into the
 player's inbox, waits for the ack and tells you plainly what happened.
 
-    python3 player_playground/scripts/player_ctl.py launch
-    python3 player_playground/scripts/player_ctl.py open_file /Volumes/x/clip.mov
-    python3 player_playground/scripts/player_ctl.py play_range --file /Volumes/x/clip.mov 812.4 819
-    python3 player_playground/scripts/player_ctl.py open_playlist --inline questions.json --by Beta
-    python3 player_playground/scripts/player_ctl.py read_answers --cmd <command id>
+    python3 scripts/player_ctl.py launch
+    python3 scripts/player_ctl.py open_file /Volumes/x/clip.mov
+    python3 scripts/player_ctl.py play_range --file /Volumes/x/clip.mov 812.4 819
+    python3 scripts/player_ctl.py open_playlist --inline questions.json --by Beta
+    python3 scripts/player_ctl.py read_answers --cmd <command id>
 
-Protocol: player_playground/docs/AGENT_DATA_MANIFEST.md §5.5 (inbox/ + ack/ in the
+Protocol: docs/AGENT_DATA_MANIFEST.md §5.5 (inbox/ + ack/ in the
 app data dir, no port, no network). Standard library only.
+
+Paths in this header are relative to the player root (the folder with AGENTS.md).
+Today the script is macOS only: it starts the app with `open` and finds it with `ps`.
 
 Honest limits: `done` in an ack means "the command was executed", not "the human
 sees the question" — see AGENT_DATA_MANIFEST §5.5.2.
@@ -396,6 +399,22 @@ def cmd_open_file(ctx: Ctx, ns) -> int:
     return _gated(ctx, "open_file", {"path": path})
 
 
+def cmd_export_markers(ctx: Ctx, ns) -> int:
+    """Маркеры открытого видео файлом Markers JSON; в ack путь файла и число маркеров."""
+    args: dict = {}
+    if ns.scope:
+        args["scope"] = ns.scope
+    return _gated(ctx, "export_markers", args)
+
+
+def cmd_import_markers(ctx: Ctx, ns) -> int:
+    """Положить Markers JSON (путь абсолютный) в открытое видео; повтор того же файла дублей не даёт."""
+    path = _abs_file(ctx, ns.path)
+    if path is None:
+        return EXIT_USAGE
+    return _gated(ctx, "import_markers", {"path": path})
+
+
 def cmd_open_playlist(ctx: Ctx, ns) -> int:
     if bool(ns.path) == bool(ns.inline):
         ctx.warn("player_ctl: open_playlist needs exactly one of: a playlist PATH, or --inline FILE.json (name + entries[]).")
@@ -521,8 +540,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p, suppress=False)
     sub = p.add_subparsers(dest="verb", required=True, metavar="verb")
 
-    def verb(name: str, help_text: str) -> argparse.ArgumentParser:
-        sp = sub.add_parser(name, help=help_text)
+    def verb(name: str, help_text: str, aliases: list[str] | None = None) -> argparse.ArgumentParser:
+        sp = sub.add_parser(name, help=help_text, aliases=aliases or [])
         add_common(sp, suppress=True)
         return sp
 
@@ -532,6 +551,14 @@ def build_parser() -> argparse.ArgumentParser:
     s = verb("open_file", "open a media file")
     s.add_argument("path")
     s.set_defaults(fn=cmd_open_file)
+
+    s = verb("export-markers", "write the open video's markers as Markers JSON (ack: path + marker count)", aliases=["export_markers"])
+    s.add_argument("--scope", choices=["current"], help="current = the open video (default and only value for now)")
+    s.set_defaults(fn=cmd_export_markers)
+
+    s = verb("import-markers", "read a Markers JSON file into the open video (the same file twice adds nothing)", aliases=["import_markers"])
+    s.add_argument("path")
+    s.set_defaults(fn=cmd_import_markers)
 
     s = verb("open_playlist", "open a playlist file, or an inline question playlist")
     s.add_argument("path", nargs="?")

@@ -1,14 +1,18 @@
 import { edlAscii } from "../srtUtils";
 import type { SrtExportable } from "../srtUtils";
+import { momentFieldsOf, type MomentFields } from "./momentFields";
+import { markerWireKind } from "./markersJson";
 
 // tb_1791568777_28503_5: чистые сборщики медиа-экспортов плейлиста
 // (JSON/SRT). EDL-склейка живёт в srtUtils.exportPlaylistToEdl рядом
 // с событйной логикой. Принцип везде один: один общий документ,
 // секции/лента по файлам подряд. Только EN в видимых строках.
 
-export interface PlaylistJsonMarker {
+export interface PlaylistJsonMarker extends MomentFields {
   marker_id: string;
   kind: string;
+  /** Шаг 3: approve или return (в обмене исходный вид вместо kind). */
+  event_kind?: string;
   start_sec: number;
   end_sec: number;
   anchor_sec: number;
@@ -85,7 +89,7 @@ export function buildPlaylistMarkersJson(
         file: f.file,
         markers: f.markers.map((m) => ({
           marker_id: m.marker_id,
-          kind: m.kind,
+          kind: markerWireKind(m),
           start_sec: m.start_sec,
           end_sec: m.end_sec,
           anchor_sec: m.anchor_sec,
@@ -94,6 +98,8 @@ export function buildPlaylistMarkersJson(
           author: m.author || "",
           reply_to: m.reply_to || "",
           created_at: m.created_at || "",
+          // Шаг 2 «общего контракта»: поля момента только когда они есть (cut_demo не пишется).
+          ...momentFieldsOf(m),
         })),
         provisional_events: f.provisional_events.map((e) => ({
           provisional_event_id: e.provisional_event_id,

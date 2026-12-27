@@ -57,7 +57,7 @@ import {
   buildAck,
   cachedAckFor,
   commandIdForPlaylistId,
-  describeAck,
+  ackNotice,
   inlinePlaylistForCommand,
   isAgentCommandExpired,
   numericArg,
@@ -73,7 +73,13 @@ import {
   type AgentAck,
   type AgentCommand,
   type AgentCommandEvent,
+  type AckResult,
   type OpenPlaylistResult,
+  exportMarkersFileName,
+  exportMarkersScope,
+  exportsDirFor,
+  type ExportMarkersResult,
+  type ImportMarkersResult,
 } from "./lib/agentQueue";
 import { DOOR_IDS, checkModuleDoor, doorClickTransition, doorEndpoint, doorLabel, type DoorId, type ModuleDoor } from "./lib/moduleDoors";
 import type { ProbeResult } from "./lib/nativeWindow";
@@ -101,8 +107,9 @@ import {
 import type { ClearScope } from "./lib/markerHistory";
 import { hitTestPlayhead, markerDragThresholdPassed, type PlayheadHitMarker } from "./lib/playheadHit";
 import { pauseBeforeMarkerJump } from "./lib/markerJump";
-import { normalizeImportedMarker } from "./lib/markersJson";
-import { decideMarkersImportTarget, readSidecarBinding, singlePlaylistMediaPath } from "./lib/markersImport";
+import { buildImportedMarkers, extractMarkerEntries, type EventKind } from "./lib/markersJson";
+import { momentFieldsOf, type MomentFields } from "./lib/momentFields";
+import { confirmImportVideo, decideMarkersImportTarget, readSidecarBinding, singlePlaylistMediaPath, type OpenMediaResult } from "./lib/markersImport";
 import {
   loadCommentAuthorName,
   parseReplyText,
@@ -213,7 +220,12 @@ interface ProvisionalCaptureEvent {
   migrated_to_marker_id: string | null;
 }
 
-interface PlayerTimeMarker {
+// Шаг 2 «общего контракта» (tb_1798301940_26771_2): маркер НЕСЁТ необязательные поля момента
+// (contract, project_id, asset_id, source, fps, user_id, role, station: docs/MOMENT_EVENT_CONTRACT.md).
+// Плеер их не придумывает и не заполняет: они приходят из импортируемого файла или записи
+// плейлиста-вопроса и уезжают дальше в экспорт. project_id остаётся заглушкой cut_demo, пока
+// источник не задал настоящий (заглушка наружу не пишется).
+interface PlayerTimeMarker extends MomentFields {
   marker_id: string;
   schema_version: "cut_time_marker_v1";
   project_id: string;
@@ -223,6 +235,9 @@ interface PlayerTimeMarker {
   // Пусто у легаси-меток: они ищутся по media_path (fallback).
   content_hash?: string | null;
   kind: PlayerMarkerKind;
+  // Шаг 3 «общего контракта»: approve и return рисуются как favorite и negative (новых
+  // иконок нет), а исходный вид события хранится здесь и уходит в экспорт вместо kind.
+  event_kind?: EventKind;
   start_sec: number;
   end_sec: number;
   anchor_sec: number;
@@ -244,6 +259,18 @@ interface PlayerTimeMarker {
   question_id?: string;
   created_at: string;
   updated_at: string;
+}
+
+// Шаг 3: итог импорта Markers JSON (меню и глагол import_markers делают один и тот же импорт).
+interface ImportMarkersOutcome {
+  status: "ok" | "nothing_new" | "no_markers" | "unreadable" | "need_video" | "open_failed";
+  /** open_failed: почему видео файла не открылось. */
+  reason?: string;
+  added: number;
+  dupes: number;
+  skipped: number;
+  openedBase: string | null;
+  media: string;
 }
 
 const MARKERS_STORAGE_KEY = "vetka_player_lab_markers_v1";
@@ -2852,93 +2879,21 @@ function App() {
         const file = (event.target as HTMLInputElement).files?.[0];
         if (!file) return;
         void file.text().then(async (text) => {
-          try {
-            const parsed: unknown = JSON.parse(text);
-            const imported = Array.isArray(parsed)
-              ? parsed
-              : (parsed !== null && typeof parsed === "object" &&
-                "markers" in parsed &&
-                Array.isArray((parsed as { markers: unknown }).markers)
-                ? (parsed as { markers: unknown[] }).markers
-                : []);
-            if (!imported.length) { setContextToast("Markers JSON: file has no markers."); return; }
-            // tb_1791854416_63972_5: файл везёт видео — SOS пишет media_path +
-            // content_hash, раньше импорт их игнорировал и клал маркеры на
-            // текущее видео (без видео — в пустоту). Открываем видео файла,
-            // затем маркеры; голый массив без привязки — как раньше.
-            const binding = readSidecarBinding(parsed);
-            const target = decideMarkersImportTarget(binding, currentFilePathRef.current, isTauriRuntimeSync());
-            let openedBase: string | null = null;
-            if (target.mode === "open") {
-              await handleOpenPath(target.path);
-              openedBase = target.path.split(/[\\/]/).pop() || target.path;
-            } else if (target.mode === "need-video") {
-              setContextToast("Markers JSON: open a video first to attach markers.");
-              return;
-            }
-            const media = currentMediaKeyRef.current;
-            if (!media) { setContextToast("Markers JSON: open a video first to attach markers."); return; }
-            const hash = contentHashRef.current ?? binding.contentHash;
-            const playhead = Math.max(0, Number(videoRef.current?.currentTime ?? 0));
-            const seen = new Set(markersRef.current.map((m) => m.marker_id));
-            const added: PlayerTimeMarker[] = [];
-            let dupes = 0;
-            const now = new Date().toISOString();
-            for (const m of imported) {
-              // tb_1791146800_70644_20: нормализация в чистом модуле (тест round-trip).
-              const norm = normalizeImportedMarker(m);
-              if (!norm) continue;
-              const raw = m as Record<string, unknown>;
-              // id из файла сохраняем (цепочки reply_to/question_id целы
-              // при round-trip); повторный импорт тех же id — пропускаем.
-              const rawId = typeof raw.marker_id === "string" && raw.marker_id ? raw.marker_id : createMarkerId();
-              if (seen.has(rawId)) { dupes += 1; continue; }
-              seen.add(rawId);
-              const rawLabel = typeof raw.label === "string" ? raw.label.trim().slice(0, 64) : "";
-              const anchor = norm.anchorSec ?? playhead;
-              added.push({
-                marker_id: rawId,
-                schema_version: "cut_time_marker_v1",
-                project_id: "cut_demo",
-                timeline_id: "main",
-                media_path: media,
-                content_hash: hash,
-                kind: norm.kind,
-                start_sec: norm.startSec ?? anchor - 0.5,
-                end_sec: norm.endSec ?? anchor + 0.5,
-                anchor_sec: anchor,
-                score: norm.kind === "favorite" ? 0.85 : 0.6,
-                label: rawLabel || defaultMarkerLabel(norm.kind),
-                text: norm.text,
-                // tb_1791583578_64923_1: автор из файла (agent:<роль>) едет
-                // в маркер, иначе подпись текущего подписанта.
-                author: norm.author ?? commentAuthorRef.current,
-                context_slice: null,
-                cam_payload: null,
-                chat_thread_id: null,
-                comment_thread_id: null,
-                source_engine: "player_lab",
-                // tb_1791585558_31907_1: ссылка ответа.
-                ...(norm.reply_to ? { reply_to: norm.reply_to } : {}),
-                // tb_1791809796_24701_1: id вопроса (выжимка ответов).
-                ...(norm.question_id ? { question_id: norm.question_id } : {}),
-                created_at: now,
-                updated_at: now,
-              });
-            }
-            if (added.length) {
-              pushMarkerHistory();
-              setMarkers((prev) => [...prev, ...added]);
-              const dupNote = dupes ? ` (${dupes} already present)` : "";
-              const openNote = openedBase ? ` Opened ${openedBase}.` : "";
-              setContextToast(`Markers imported: ${added.length}${dupNote}.${openNote}`);
-            } else if (dupes) {
-              setContextToast(`Nothing new: ${dupes} marker${dupes === 1 ? "" : "s"} already present.`);
-            } else {
-              setContextToast("Markers JSON: open a video first to attach markers.");
-            }
-          } catch {
+          const out = await importMarkersTextRef.current(text);
+          if (out.status === "ok") {
+            const dupNote = out.dupes ? ` (${out.dupes} already present)` : "";
+            const openNote = out.openedBase ? ` Opened ${out.openedBase}.` : "";
+            setContextToast(`Markers imported: ${out.added}${dupNote}.${openNote}`);
+          } else if (out.status === "nothing_new") {
+            setContextToast(`Nothing new: ${out.dupes} marker${out.dupes === 1 ? "" : "s"} already present.`);
+          } else if (out.status === "no_markers") {
+            setContextToast("Markers JSON: file has no markers.");
+          } else if (out.status === "open_failed") {
+            setContextToast(`Markers JSON: nothing imported. ${out.reason ?? ""}`.trim());
+          } else if (out.status === "unreadable") {
             setContextToast("Markers JSON: could not read the file.");
+          } else {
+            setContextToast("Markers JSON: open a video first to attach markers.");
           }
         });
       };
@@ -3275,7 +3230,7 @@ function App() {
       naturalWidth: naturalSize.width,
       naturalHeight: naturalSize.height,
       durationSec: duration || probeResult?.duration_sec || Math.max(...mm.map((m) => m.end_sec)),
-      sourcePath: currentFilePath || currentMediaKey || "media",
+      sourcePath: currentFilePath || mediaFsPath(currentMediaKey) || "media",
       sequenceName: fileName || "Review",
       hasAudio: resolveXmlHasAudio(videoEl?.audioTracks?.length, Boolean(probeResult?.ok), Boolean(probeResult?.audio_codec)),
     }), `${fileName || "markers"}.xml`, {
@@ -3850,6 +3805,7 @@ function App() {
           marker_id: m.marker_id, kind: m.kind, start_sec: m.start_sec, end_sec: m.end_sec,
           anchor_sec: m.anchor_sec, label: m.label, text: m.text, author: m.author, reply_to: m.reply_to,
           created_at: m.created_at,
+          ...momentFieldsOf(m),
         })),
         provisional_events: provisionalEvents
           .filter((e) => it.assetUrl && e.media_path === it.assetUrl)
@@ -4149,7 +4105,7 @@ function App() {
       naturalWidth: naturalSize.width,
       naturalHeight: naturalSize.height,
       durationSec: duration || probeResult?.duration_sec || Math.max(...mm.map((m) => m.end_sec)),
-      sourcePath: currentFilePath || currentMediaKey || "media",
+      sourcePath: currentFilePath || mediaFsPath(currentMediaKey) || "media",
       sequenceName: fileName || "Review",
       hasAudio: resolveXmlHasAudio(videoEl?.audioTracks?.length, Boolean(probeResult?.ok), Boolean(probeResult?.audio_codec)),
     });
@@ -5381,7 +5337,7 @@ function App() {
     );
   }, [contentHash, currentMediaKey, markers]);
 
-  async function handleOpenPath(path: string, opts?: { questionId?: string | null; entry?: unknown; entryIndex?: number | null }) {
+  async function handleOpenPath(path: string, opts?: { questionId?: string | null; entry?: unknown; entryIndex?: number | null }): Promise<OpenMediaResult> {
     // tb_1791686462_1275_1: ручное открытие — без авто-сика на [,
     // чужой взведённый флаг гасим (ручной тракт не меняем).
     advanceInSeekRef.current = null;
@@ -5424,7 +5380,7 @@ function App() {
           }
         }
         autoplayOnLoadRef.current = false;
-        return;
+        return { ok: true, mediaKey: currentMediaKeyRef.current };
       }
       const current = videoRef.current;
       if (current && current.paused) {
@@ -5433,7 +5389,7 @@ function App() {
       // tb_1791233039_7043_3: играть уже играет (или нечему) — флаг погашен,
       // иначе выстрелит на СЛЕДУЮЩЕМ открытии.
       autoplayOnLoadRef.current = false;
-      return;
+      return { ok: true, mediaKey: currentMediaKeyRef.current };
     }
     // Open-gate: стартовый open files / drop / плейлист / ?src= шли мимо
     // диалога прямо в <video> → чёрный экран. Отказ — до probe и attach,
@@ -5441,9 +5397,10 @@ function App() {
     const playability = mediaPlayability(path);
     if (playability !== "native") {
       stopPlaybackForRefusal();
-      setRefusalToast(mediaRefusalReason(path, playability));
+      const reason = mediaRefusalReason(path, playability);
+      setRefusalToast(reason);
       autoplayOnLoadRef.current = false;
-      return;
+      return { ok: false, reason };
     }
     setCurrentFilePath(path);
     // tb_1791333803_37784_1: новое видео гасит превью чужого листа.
@@ -5487,7 +5444,7 @@ function App() {
         currentEntryRef.current = { path, questionId: openedQid, index: openedIndex >= 0 ? openedIndex : null };
         // tb_1792532431_93509_9: новая запись — событие отчёта.
         void sessionReporter.entryChange();
-        return;
+        return { ok: true, mediaKey: assetUrl };
       }
       const response = await fetch(path);
       if (!response.ok) throw new Error(`http ${response.status}`);
@@ -5499,9 +5456,13 @@ function App() {
       switchCardToQuestion(path, openedQid, openedEntry, openedIndex);
       currentEntryRef.current = { path, questionId: openedQid, index: openedIndex >= 0 ? openedIndex : null };
       void sessionReporter.entryChange();
+      // blob-носитель: ключ медиа — имя файла (см. currentMediaKey).
+      return { ok: true, mediaKey: file.name };
     } catch {
       autoplayOnLoadRef.current = false;
-      setContextToast(`Cannot open ${path.split("/").pop() || "media"}.`);
+      const reason = `Cannot open ${path.split("/").pop() || "media"}.`;
+      setContextToast(reason);
+      return { ok: false, reason };
     }
   }
 
@@ -5754,9 +5715,72 @@ function App() {
     return { line: `${loadedLine}${answersNote}`, openedBase, result, isQuestion: questionPlaylist };
   }
 
+  // Шаг 3 «общего контракта» (tb_1798301973_26771_3): один импорт Markers JSON для меню Import и
+  // глагола import_markers. Видео файла открывается, если файл его называет (tb_1791854416_63972_5);
+  // маркеры кладутся на открытое видео; повтор тех же marker_id даёт ноль новых.
+  async function importMarkersText(text: string): Promise<ImportMarkersOutcome> {
+    const none = { added: 0, dupes: 0, skipped: 0, openedBase: null as string | null, media: "" };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return { status: "unreadable", ...none };
+    }
+    const entries = extractMarkerEntries(parsed);
+    if (!entries.length) return { status: "no_markers", ...none };
+    try {
+      // tb_1791854416_63972_5: файл везёт видео (media_path + content_hash) — открываем его,
+      // затем маркеры; голый массив без привязки идёт на текущее видео.
+      const binding = readSidecarBinding(parsed);
+      const target = decideMarkersImportTarget(binding, currentFilePathRef.current, isTauriRuntimeSync());
+      let openedBase: string | null = null;
+      if (target.mode === "need-video") return { status: "need_video", ...none };
+      // tb_1798362940_16586_2: файл называет видео — маркеры только после подтверждения, что
+      // открыто именно оно; отказ, неудача или нечитаемый файл дают ошибку без маркеров.
+      let media = currentMediaKeyRef.current;
+      let hash = contentHashRef.current ?? binding.contentHash;
+      const videoPath = binding.mediaPath;
+      if (videoPath && isTauriRuntimeSync()) {
+        const video = await confirmImportVideo({
+          opened: target.mode === "open" ? await handleOpenPath(target.path) : { ok: true, mediaKey: media },
+          readHash: () => resolveMediaContentHash({ path: videoPath }),
+          currentKey: () => currentMediaKeyRef.current,
+        });
+        if (!video.ok) return { status: "open_failed", ...none, reason: video.reason };
+        media = video.media;
+        hash = video.hash;
+        if (target.mode === "open") openedBase = videoPath.split(/[\\/]/).pop() || videoPath;
+      }
+      if (!media) return { status: "need_video", ...none };
+      const built = buildImportedMarkers(entries, {
+        media,
+        hash,
+        playhead: Math.max(0, Number(videoRef.current?.currentTime ?? 0)),
+        now: new Date().toISOString(),
+        seenIds: new Set(markersRef.current.map((m) => m.marker_id)),
+        fallbackAuthor: commentAuthorRef.current,
+        createId: createMarkerId,
+        labelFor: defaultMarkerLabel,
+      });
+      const base = { added: built.added.length, dupes: built.dupes, skipped: built.skipped, openedBase, media };
+      if (built.added.length) {
+        pushMarkerHistory();
+        // сразу в реф: вторая доставка до перерисовки не должна дублировать
+        markersRef.current = [...markersRef.current, ...built.added];
+        setMarkers((prev) => [...prev, ...built.added]);
+        return { status: "ok", ...base };
+      }
+      return { status: built.dupes ? "nothing_new" : "no_markers", ...base };
+    } catch {
+      return { status: "unreadable", ...none };
+    }
+  }
+  const importMarkersTextRef = useRef(importMarkersText);
+  importMarkersTextRef.current = importMarkersText;
+
   // tb_1792536109_79489_5: глаголы очереди — исполнение (Rust уже проверил
   // путь, срок жизни и структуру; здесь только действие и ack).
-  async function executeAgentVerb(cmd: AgentCommand, playlistsDir: string): Promise<OpenPlaylistResult | void> {
+  async function executeAgentVerb(cmd: AgentCommand, playlistsDir: string): Promise<AckResult | void> {
     const args = cmd.args;
     switch (cmd.verb) {
       case "open_playlist": {
@@ -5815,6 +5839,52 @@ function App() {
         videoRef.current?.pause();
         return;
       }
+      case "export_markers": {
+        // Шаг 3: маркеры открытого видео файлом Markers JSON (формат sidecar .sos.json с
+        // полями момента) в exports/ рядом с playlists/; в ack путь и число маркеров.
+        if (exportMarkersScope(args) === null) {
+          throw new AgentVerbError("invalid_args", "export_markers: scope поддерживает только current (открытое видео)");
+        }
+        const mediaKey = currentMediaKeyRef.current;
+        if (!mediaKey) throw new AgentVerbError("need_video", "export_markers: сначала откройте видео (open_file)");
+        const mediaMarkers = markersRef.current.filter((m) => markerBelongsToMedia(m, mediaIdentity));
+        const mediaEvents = provisionalEvents.filter((e) => e.media_path === mediaKey);
+        if (!mediaMarkers.length && !mediaEvents.length) {
+          throw new AgentVerbError("no_markers", "export_markers: у открытого видео нет маркеров", { media_path: mediaFsPath(mediaKey), content_hash: contentHashRef.current });
+        }
+        const json = exportToSidecar(mediaMarkers, mediaEvents, mediaKey, contentHashRef.current);
+        const { mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+        const dir = exportsDirFor(playlistsDir);
+        await mkdir(dir, { recursive: true });
+        const file = `${dir}/${exportMarkersFileName(cmd.id)}`;
+        await writeTextFile(file, json);
+        const result: ExportMarkersResult = { path: file, markers: mediaMarkers.length, media_path: mediaFsPath(mediaKey) ?? "" };
+        return result;
+      }
+      case "import_markers": {
+        // Шаг 3: Markers JSON по пути из args (Rust проверил путь как у open_file). Повтор того же
+        // файла или той же команды дублей не даёт (по marker_id и по id команды).
+        const path = typeof args.path === "string" ? args.path : "";
+        if (!path) throw new AgentVerbError("invalid_args", "import_markers: нужен args.path");
+        const { readTextFile } = await import("@tauri-apps/plugin-fs");
+        let text: string;
+        try {
+          text = await readTextFile(path);
+        } catch (err) {
+          throw new AgentVerbError("read_failed", `import_markers: файл не прочитан: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        const out = await importMarkersTextRef.current(text);
+        if (out.status === "unreadable") throw new AgentVerbError("invalid_file", "import_markers: файл не Markers JSON");
+        if (out.status === "no_markers") throw new AgentVerbError("no_markers", "import_markers: в файле нет годных маркеров");
+        if (out.status === "open_failed") {
+          throw new AgentVerbError("open_failed", `import_markers: видео файла не открылось, маркеры не добавлены: ${out.reason ?? ""}`);
+        }
+        if (out.status === "need_video") {
+          throw new AgentVerbError("need_video", "import_markers: откройте видео (open_file) или положите media_path в файл");
+        }
+        const result: ImportMarkersResult = { added: out.added, duplicates: out.dupes, skipped: out.skipped, media_path: mediaFsPath(out.media) ?? "" };
+        return result;
+      }
       default:
         throw new Error(`неизвестный глагол: ${String((cmd as { verb?: unknown }).verb)}`);
     }
@@ -5869,7 +5939,8 @@ function App() {
     } catch (err) {
       console.warn("[agent-queue] ack write failed", err);
     }
-    setContextToast(describeAck(ack));
+    const notice = ackNotice(parsed.ok ? parsed.cmd.args : undefined, ack);
+    if (notice) setContextToast(notice);
   }
 
   const agentAckCacheRef = useRef(new Map<string, string>());

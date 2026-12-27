@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import appSource from "../App.tsx?raw";
 import {
+  confirmImportVideo,
   decideMarkersImportTarget,
   readSidecarBinding,
   singlePlaylistMediaPath,
@@ -78,5 +80,84 @@ describe("decideMarkersImportTarget", () => {
     expect(decideMarkersImportTarget({ mediaPath: "/v/a.mp4", contentHash: null }, null, false)).toEqual({
       mode: "need-video",
     });
+  });
+});
+
+// tb_1798362940_16586_2: маркеры не должны лечь на прежнее видео, когда видео файла не открылось.
+describe("confirmImportVideo", () => {
+  const noSleep = async () => {};
+  const readable = async () => "ch1:new";
+
+  it("отказ формата — ошибка с причиной, файл не читаем", async () => {
+    let read = 0;
+    const out = await confirmImportVideo({
+      opened: { ok: false, reason: "mkv is not playable" },
+      readHash: async () => { read += 1; return "ch1:x"; },
+      currentKey: () => "asset://old",
+      sleep: noSleep,
+    });
+    expect(out).toEqual({ ok: false, reason: "mkv is not playable" });
+    expect(read).toBe(0);
+  });
+
+  it("файл не читается (нет на диске) — ошибка, хотя плеер переключился", async () => {
+    const out = await confirmImportVideo({
+      opened: { ok: true, mediaKey: "asset://new" },
+      readHash: async () => null,
+      currentKey: () => "asset://new",
+      sleep: noSleep,
+    });
+    expect(out.ok).toBe(false);
+  });
+
+  it("реф обновился поздно — ждём и берём путь и хеш открытого", async () => {
+    let polls = 0;
+    const out = await confirmImportVideo({
+      opened: { ok: true, mediaKey: "asset://new" },
+      readHash: readable,
+      currentKey: () => (++polls > 3 ? "asset://new" : "asset://old"),
+      sleep: noSleep,
+    });
+    expect(out).toEqual({ ok: true, media: "asset://new", hash: "ch1:new" });
+    expect(polls).toBe(4);
+  });
+
+  it("плеер так и не переключился — ошибка после ограниченного ожидания", async () => {
+    let slept = 0;
+    const out = await confirmImportVideo({
+      opened: { ok: true, mediaKey: "asset://new" },
+      readHash: readable,
+      currentKey: () => "asset://old",
+      sleep: async (ms) => { slept += ms; },
+      timeoutMs: 200,
+    });
+    expect(out.ok).toBe(false);
+    expect(slept).toBeGreaterThan(0);
+    expect(slept).toBeLessThanOrEqual(200);
+  });
+
+  it("обычное успешное открытие — без ожидания", async () => {
+    let slept = 0;
+    const out = await confirmImportVideo({
+      opened: { ok: true, mediaKey: "asset://new" },
+      readHash: readable,
+      currentKey: () => "asset://new",
+      sleep: async () => { slept += 1; },
+    });
+    expect(out).toEqual({ ok: true, media: "asset://new", hash: "ch1:new" });
+    expect(slept).toBe(0);
+  });
+});
+
+describe("App проводит импорт через подтверждение видео", () => {
+  it("меню и глагол: confirmImportVideo, статус open_failed, ошибка в ack", () => {
+    expect(/confirmImportVideo\(/.test(appSource)).toBe(true);
+    expect(/status:\s*"open_failed"/.test(appSource)).toBe(true);
+    expect(/out\.status === "open_failed"[\s\S]{0,120}AgentVerbError\("open_failed"/.test(appSource)).toBe(true);
+    expect(/out\.status === "open_failed"[\s\S]{0,120}setContextToast/.test(appSource)).toBe(true);
+  });
+
+  it("handleOpenPath говорит, открылось ли", () => {
+    expect(/async function handleOpenPath\([^\n]*\): Promise<OpenMediaResult>/.test(appSource)).toBe(true);
   });
 });

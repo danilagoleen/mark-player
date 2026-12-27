@@ -19,6 +19,8 @@ const EXPECTED = [
   { name: "caption", status: "partial", by: "human", transport: "file" },
   { name: "next", status: "present", by: "both", transport: "file-queue" },
   { name: "pause", status: "present", by: "both", transport: "file-queue" },
+  { name: "export_markers", status: "present", by: "both", transport: "file-queue" },
+  { name: "import_markers", status: "present", by: "both", transport: "file-queue" },
   { name: "ask_and_answer", status: "present", by: "both", transport: "file" },
   { name: "show_session", status: "present", by: "agent", transport: "file" },
 ] as const;

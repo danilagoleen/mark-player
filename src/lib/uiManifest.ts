@@ -55,6 +55,12 @@ export interface UIManifest {
    * сверен с AGENT_DATA_MANIFEST §1/§5 (см. DATA_SCHEMAS).
    */
   data: { manifest: string; manifestInPlayer: string; schemas: string[] };
+  /**
+   * tb_1798117622_43948_1: вход чужого агента на одном каноническом пути:
+   * AGENTS.md в корне плеера, скрипт и команда запуска. Пути от корня плеера,
+   * поэтому верны и в монорепо VETKA, и в публичном репозитории.
+   */
+  entry: { agentsMd: string; cli: string; launch: string };
 }
 
 const CONTROL_ROLES: readonly string[] = ["button", "slider", "input", "zone", "indicator"];
@@ -67,6 +73,14 @@ const VERB_TRANSPORT: readonly string[] = ["file", "file-queue", "none"];
 export const DATA_MANIFEST_PATH = "player_playground/docs/AGENT_DATA_MANIFEST.md";
 export const DATA_MANIFEST_PATH_IN_PLAYER = "docs/AGENT_DATA_MANIFEST.md";
 
+// tb_1798117622_43948_1: единственный указатель входа для агента (сверяется
+// тестом agentEntry.test.ts с AGENTS.md и существованием файлов).
+export const AGENT_ENTRY = {
+  agentsMd: "AGENTS.md",
+  cli: "scripts/player_ctl.py",
+  launch: "python3 scripts/player_ctl.py launch",
+} as const;
+
 /**
  * tb_1792547382_5133_1: схемы, которые плеер реально читает или пишет.
  * Источник правды — AGENT_DATA_MANIFEST: SRT-маркеры (§1), плейлист-вопрос
@@ -77,6 +91,9 @@ export const DATA_SCHEMAS: readonly string[] = [
   "vetka.cut.question_playlist/1",
   "sos_version 0.3",
   "srt-markers",
+  // Шаг 2 «общего контракта» (tb_1798301940_26771_2): плеер несёт поля момента, см.
+  // docs/MOMENT_EVENT_CONTRACT.md и AGENT_DATA_MANIFEST §2.
+  "vetka.cut.moment_event/1",
 ];
 
 // §2 разведки + шаг 2 (tb_1792536109_79489_5): глаголы показа. С шага 2
@@ -146,6 +163,26 @@ export const SHOW_VERBS: readonly UIManifestVerb[] = [
     transport: "file-queue",
   },
   {
+    name: "export_markers",
+    status: "present",
+    by: "both",
+    args: "scope (необязательно; только current: открытое видео). quiet (необязательно) — без уведомления на экране. Видео должно быть открыто (open_file)",
+    returns:
+      "файл Markers JSON (формат .sos.json с полями момента) в exports/ рядом с playlists/; ack: path и markers (число). approve и return уходят исходным kind",
+    transport: "file-queue",
+    artifacts: ["exports/<id команды>.markers.json"],
+  },
+  {
+    name: "import_markers",
+    status: "present",
+    by: "both",
+    args: "quiet (необязательно): уведомлять только о добавленных маркерах. path: абсолютный путь к файлу Markers JSON (проверяется как у open_file). Видео: из файла (media_path) или уже открытое",
+    returns:
+      "маркеры на шкале и в хранилище; ack: added, duplicates, skipped, media_path. Повтор того же файла или той же команды дублей не даёт (по marker_id и по id команды)",
+    transport: "file-queue",
+    artifacts: ["<файл>.markers.json | <видео>.sos.json"],
+  },
+  {
     name: "ask_and_answer",
     status: "present",
     by: "both",
@@ -196,6 +233,7 @@ export function buildUIManifest(version: string, api: string[]): UIManifest {
       manifestInPlayer: DATA_MANIFEST_PATH_IN_PLAYER,
       schemas: [...DATA_SCHEMAS],
     },
+    entry: { ...AGENT_ENTRY },
   };
 }
 
@@ -235,6 +273,12 @@ export function isUIManifest(raw: unknown): raw is UIManifest {
   if (typeof dataBlock.manifestInPlayer !== "string" || dataBlock.manifestInPlayer.length === 0) return false;
   if (!Array.isArray(dataBlock.schemas) || dataBlock.schemas.length === 0) return false;
   if (!dataBlock.schemas.every((schema) => typeof schema === "string" && schema.length > 0)) return false;
+  const entry = record.entry;
+  if (!entry || typeof entry !== "object") return false;
+  const entryBlock = entry as Record<string, unknown>;
+  for (const key of ["agentsMd", "cli", "launch"]) {
+    if (typeof entryBlock[key] !== "string" || (entryBlock[key] as string).length === 0) return false;
+  }
   if (!Array.isArray(record.controls) || record.controls.length === 0) return false;
   return (record.controls as unknown[]).every((entry) => {
     if (!entry || typeof entry !== "object") return false;

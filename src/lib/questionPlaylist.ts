@@ -9,6 +9,7 @@
 import type { Playlist, PlaylistEntry } from "./playlist";
 import { isAgentAuthor } from "./commentAuthor";
 import { pairInOutRanges } from "./selectionDuration";
+import { momentFieldsOf, pickMomentFields, type MomentFields } from "./momentFields";
 
 export const QUESTION_PLAYLIST_SCHEMA = "vetka.cut.question_playlist/1";
 
@@ -36,8 +37,12 @@ const QUESTION_MARKER_KINDS: QuestionMarkerKind[] = [
   "chat",
 ];
 
-/** Необязательные поля записи-вопроса (живут прямо в PlaylistEntry). */
-export interface QuestionEntryFields {
+/**
+ * Необязательные поля записи-вопроса (живут прямо в PlaylistEntry). Поля момента из
+ * docs/MOMENT_EVENT_CONTRACT.md (asset_id, source, project_id, fps, user_id, role, station,
+ * contract) агент может задать на записи: они уедут в материализованные маркеры.
+ */
+export interface QuestionEntryFields extends MomentFields {
   /** локальный ключ плейлиста (не путать с ref — ключом базы) */
   question_id?: string;
   question?: string;
@@ -87,7 +92,11 @@ export type QuestionPlaylist = Playlist & {
 
 export type AnswerVerdict = "favorite" | "negative" | "comment";
 
-export interface AnswerRecord {
+/**
+ * Запись answers.json. Поля момента (user_id, role, station, asset_id, source, project_id, fps,
+ * contract) маркера-ответа едут в запись, если у маркера они есть; плеер сам их не заполняет.
+ */
+export interface AnswerRecord extends MomentFields {
   question_id: string;
   verdict: AnswerVerdict;
   comment?: string;
@@ -217,7 +226,7 @@ export function parseAnswerReplyText(text: string | null | undefined): ParsedAns
 }
 
 /** Минимум маркера, нужный выжимке (оба окна структурно подходят). */
-export interface ExtractableMarker {
+export interface ExtractableMarker extends MomentFields {
   marker_id: string;
   text?: string | null;
   author?: string | null;
@@ -461,6 +470,7 @@ function operatorMarkerRecords(
     record.confirmed_by = author || DEFAULT_CONFIRMED_BY;
     record.origin = OPERATOR_MARKER_ORIGIN;
     record.marker_id = m.marker_id;
+    Object.assign(record, momentFieldsOf(m));
     out.push(record);
   }
   out.push(...operatorRangeRecords(markers, byMedia));
@@ -523,6 +533,7 @@ function operatorRangeRecords(
         origin: OPERATOR_RANGE_ORIGIN,
         marker_id: pair.inId,
         marker_out_id: pair.outId,
+        ...momentFieldsOf(inM),
       });
     }
   }
@@ -594,6 +605,8 @@ export function answersFromMarkers(
     Object.assign(record, parentLine(parentId, parent, byId));
     const author = typeof m.author === "string" ? m.author.trim() : "";
     record.confirmed_by = author || DEFAULT_CONFIRMED_BY;
+    // Шаг 2 «общего контракта»: кто и откуда ответил, если маркер-ответ это несёт.
+    Object.assign(record, momentFieldsOf(m));
     out.push(record);
   }
   return [...out, ...operatorMarkerRecords(markers, byId, opts)];
@@ -907,6 +920,8 @@ export function normalizeQuestionEntry(raw: unknown): QuestionEntryFields {
   if (bbox !== undefined) out.bbox = bbox;
   const bboxEnd = normalizeQuestionBox(m.bbox_end) ?? firstMarkerBox("bbox_end");
   if (bboxEnd !== undefined) out.bbox_end = bboxEnd;
+  // Шаг 2 «общего контракта» (tb_1798301940_26771_2): поля момента записи не теряются.
+  Object.assign(out, pickMomentFields(m));
   return out;
 }
 

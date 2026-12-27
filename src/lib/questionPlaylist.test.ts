@@ -33,6 +33,8 @@ import {
   answersPathFor,
   type AnswerRecord,
 } from "./questionPlaylist";
+import { materializeQuestionEntry } from "./questionMaterialize";
+import type { ExtractableMarker as MomentExtractableMarker } from "./questionPlaylist";
 import type { Playlist } from "./playlist";
 
 const OLD_PLAYLIST = {
@@ -669,5 +671,103 @@ describe("isQuestionAnswered (tb_1795483216_27036_1: тот же ответ, ч�
   it("пустой question_id и мусор вместо записей — не ответ, не падаем", () => {
     expect(isQuestionAnswered([rec({})], "")).toBe(false);
     expect(isQuestionAnswered(null as never, "q1")).toBe(false);
+  });
+});
+
+// Шаг 2 «общего контракта» (tb_1798301940_26771_2): выжимка answers.json несёт
+// необязательные поля момента (user_id, role, station, asset_id, source, project_id,
+// fps, contract) маркера-ответа; запись-вопрос плейлиста сохраняет их при разборе
+// и отдаёт маркерам, которые из неё материализуются. Чего нет, того в записи нет.
+describe("поля момента в answers.json и в записи вопроса (шаг 2)", () => {
+  const FIELDS = {
+    contract: "vetka.cut.moment_event/1",
+    project_id: "proj_demo_1",
+    asset_id: "asset_demo_7",
+    source: "camera_a",
+    fps: 25,
+    user_id: "u_demo_1",
+    role: "client",
+    station: "phone_1",
+  };
+  const qmat = {
+    marker_id: "qmat_q1_in",
+    kind: "comment",
+    start_sec: 10,
+    end_sec: 12,
+    anchor_sec: 10,
+    text: "Кто это?",
+    author: "agent:Check1",
+    question_id: "q1",
+  };
+  const reply = (over: Record<string, unknown> = {}) => ({
+    marker_id: "reply_1",
+    kind: "comment",
+    start_sec: 10,
+    end_sec: 12,
+    anchor_sec: 11.5,
+    text: "[answer] pan: ok (favorite)",
+    author: "reviewer_a",
+    reply_to: "qmat_q1_in",
+    created_at: "2026-10-12T02:00:00Z",
+    ...over,
+  });
+
+  it("запись-ответ несёт поля маркера-ответа", () => {
+    const [r] = answersFromMarkers([qmat, reply(FIELDS)]);
+    expect(r).toMatchObject(FIELDS);
+  });
+
+  it("ответ без полей: ни одного нового ключа (старый файл тот же)", () => {
+    const [r] = answersFromMarkers([qmat, reply()]);
+    for (const k of ["contract", "project_id", "asset_id", "source", "fps", "user_id", "role", "station"]) {
+      expect(k in r).toBe(false);
+    }
+  });
+
+  it("заглушка project_id cut_demo в запись ответа не попадает", () => {
+    const [r] = answersFromMarkers([qmat, reply({ project_id: "cut_demo", role: "editor" })]);
+    expect("project_id" in r).toBe(false);
+    expect(r.role).toBe("editor");
+  });
+
+  it("собственный маркер оператора внутри черты: запись несёт его поля", () => {
+    const agent = materializeQuestionEntry(
+      { question_id: "q9", question: "Годится?", in_sec: 0, out_sec: 20 },
+      { mediaPath: "/media/demo/a.mp4", author: "agent:Check1", now: "2026-11-10T20:00:00.000Z" },
+    ) as unknown as MomentExtractableMarker[];
+    const own = {
+      marker_id: "comment_own_1",
+      kind: "negative",
+      media_path: "/media/demo/a.mp4",
+      anchor_sec: 5,
+      start_sec: 5,
+      end_sec: 5,
+      author: "reviewer_a",
+      reply_to: null,
+      question_id: null,
+      created_at: "2026-11-10T20:05:00.000Z",
+      text: "",
+      user_id: "u_demo_2",
+      role: "client",
+      station: "phone_2",
+    } as unknown as MomentExtractableMarker;
+    const recs = answersFromMarkers([...agent, own]);
+    const hit = recs.find((r) => r.marker_id === "comment_own_1");
+    expect(hit).toMatchObject({ user_id: "u_demo_2", role: "client", station: "phone_2" });
+  });
+
+  it("answers.json: поля записи доезжают через сборку документа и обратный разбор", () => {
+    const records = answersFromMarkers([qmat, reply(FIELDS)]);
+    const doc = buildAnswersDocument(records, { playlistId: "p1", questionIds: ["q1"] });
+    const again = parseAnswersDocument(serializeAnswersDocument(doc));
+    expect(again?.answers[0]).toMatchObject(FIELDS);
+  });
+
+  it("запись плейлиста: нормализация оставляет поля момента и ничего не добавляет", () => {
+    const withFields = normalizeQuestionEntry({ question_id: "q1", question: "Q?", asset_id: "asset_demo_7", fps: "25", role: " agent ", station: "" });
+    expect(withFields).toMatchObject({ question_id: "q1", asset_id: "asset_demo_7", fps: 25, role: "agent" });
+    expect("station" in withFields).toBe(false);
+    const plain = normalizeQuestionEntry({ question_id: "q1", question: "Q?" });
+    expect(Object.keys(plain).sort()).toEqual(["question", "question_id"]);
   });
 });

@@ -1,0 +1,5 @@
+[
+  { "kind": "comment", "text": "check the transition", "anchor_sec": 42, "start_sec": 41.5, "end_sec": 42.5 },
+  { "kind": "favorite", "label": "good take", "time": 77.25 },
+  { "kind": "negative", "text": "focus slip", "anchor_sec": 130 }
+]

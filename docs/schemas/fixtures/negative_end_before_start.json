@@ -1,0 +1,9 @@
+{
+  "marker_id": "neg_range_001",
+  "kind": "comment",
+  "start_sec": 20,
+  "end_sec": 10,
+  "anchor_sec": 15,
+  "text": "the range runs backwards",
+  "author": "reviewer_a"
+}

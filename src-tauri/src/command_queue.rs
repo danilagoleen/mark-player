@@ -36,6 +36,11 @@ pub const VERBS: &[&str] = &[
     "play_range",
     "next",
     "pause",
+    // Шаг 3 «общего контракта»: маркеры человека выходят и входят файлом.
+    // import_markers читает файл по args.path (путь проверяется как у open_file);
+    // export_markers путь не берёт: файл плеер кладёт сам в свою папку exports/.
+    "export_markers",
+    "import_markers",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -355,7 +360,7 @@ fn validate_command(stem: &str, raw: &str, roots: &[PathBuf], now: i64) -> Valid
             return Validation::Expired(parsed);
         }
     }
-    if matches!(verb, "open_playlist" | "open_file") {
+    if matches!(verb, "open_playlist" | "open_file" | "import_markers") {
         let args = obj.get("args").and_then(Value::as_object);
         let path = args.and_then(|a| a.get("path")).and_then(Value::as_str);
         let inline = args
@@ -606,6 +611,47 @@ mod tests {
                     json!(media.canonicalize().unwrap().display().to_string())
                 );
             }
+            other => panic!("expected valid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn import_markers_path_is_checked_like_open_file() {
+        let root = temp_root("imp-ok");
+        let file = root.join("m.markers.json");
+        fs::write(&file, b"{}").unwrap();
+        let roots = [root.canonicalize().unwrap()];
+        let raw = cmd("i1", "import_markers", json!({ "path": file.display().to_string() }));
+        match validate_command("i1", &raw, &roots, now_ms()) {
+            Validation::Valid(v) => assert_eq!(
+                v["args"]["path"],
+                json!(file.canonicalize().unwrap().display().to_string())
+            ),
+            other => panic!("expected valid, got {other:?}"),
+        }
+        // без args.path: отказ с причиной, а не тихий done
+        let bare = cmd("i2", "import_markers", json!({}));
+        match validate_command("i2", &bare, &roots, now_ms()) {
+            Validation::Invalid(err) => assert_eq!(err.code, "invalid_args"),
+            other => panic!("expected invalid_args, got {other:?}"),
+        }
+        // вне разрешённых корней
+        let other_root = temp_root("imp-out");
+        let outside = other_root.join("x.json");
+        fs::write(&outside, b"{}").unwrap();
+        let far = cmd("i3", "import_markers", json!({ "path": outside.display().to_string() }));
+        match validate_command("i3", &far, &roots, now_ms()) {
+            Validation::Invalid(err) => assert_eq!(err.code, "path_forbidden"),
+            other => panic!("expected forbidden, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn export_markers_needs_no_path() {
+        let root = temp_root("exp");
+        let raw = cmd("e1", "export_markers", json!({}));
+        match validate_command("e1", &raw, &[root.canonicalize().unwrap()], now_ms()) {
+            Validation::Valid(_) => {}
             other => panic!("expected valid, got {other:?}"),
         }
     }

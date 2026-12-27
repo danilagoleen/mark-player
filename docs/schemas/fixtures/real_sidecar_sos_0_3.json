@@ -1,0 +1,85 @@
+{
+  "sos_version": "0.3",
+  "source": "cut_player",
+  "media_path": "/media/demo/clip_a.mov",
+  "content_hash": "ch1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "generated_at": "2026-12-01T10:30:00.000Z",
+  "markers": [
+    {
+      "marker_id": "qmat_demo_q01_in",
+      "kind": "in",
+      "start_sec": 12.5,
+      "end_sec": 12.5,
+      "anchor_sec": 12.5,
+      "label": "question 1 in",
+      "text": "",
+      "author": "agent:Demo",
+      "reply_to": "",
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "question_id": "demo_q01"
+    },
+    {
+      "marker_id": "qmat_demo_q01_out",
+      "kind": "out",
+      "start_sec": 18,
+      "end_sec": 18,
+      "anchor_sec": 18,
+      "label": "question 1 out",
+      "text": "",
+      "author": "agent:Demo",
+      "reply_to": "",
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "question_id": "demo_q01"
+    },
+    {
+      "marker_id": "qmat_demo_q01_c1",
+      "kind": "comment",
+      "start_sec": 14,
+      "end_sec": 18,
+      "anchor_sec": 16,
+      "label": "check this",
+      "text": "check the transition here",
+      "author": "agent:Demo",
+      "reply_to": "",
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "question_id": "demo_q01"
+    },
+    {
+      "marker_id": "marker_demo_op_01",
+      "kind": "favorite",
+      "start_sec": 15.2,
+      "end_sec": 16.2,
+      "anchor_sec": 15.7,
+      "label": "star",
+      "text": "",
+      "author": "operator_demo",
+      "reply_to": "",
+      "created_at": "2026-12-01T10:12:00.000Z",
+      "question_id": ""
+    },
+    {
+      "marker_id": "reply_demo_01",
+      "kind": "negative",
+      "start_sec": 15,
+      "end_sec": 16,
+      "anchor_sec": 15.5,
+      "label": "minus",
+      "text": "not this take",
+      "author": "operator_demo",
+      "reply_to": "qmat_demo_q01_c1",
+      "created_at": "2026-12-01T10:14:00.000Z",
+      "question_id": ""
+    }
+  ],
+  "provisional_events": [
+    {
+      "provisional_event_id": "prov_demo_01",
+      "event_type": "vetka_logo_capture",
+      "start_sec": 40,
+      "end_sec": 41,
+      "text": "logo capture",
+      "created_at": "2026-12-01T10:20:00.000Z"
+    }
+  ],
+  "vision": null
+}

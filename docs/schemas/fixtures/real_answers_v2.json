@@ -1,0 +1,55 @@
+{
+  "answers_version": 2,
+  "playlist_id": "demo_playlist_01",
+  "question_ids": ["demo_q01", "demo_q02", "demo_q03", "demo_q04"],
+  "answered_question_ids": ["demo_q01", "demo_q02", "demo_q03"],
+  "pending_question_ids": ["demo_q04"],
+  "complete": false,
+  "updated_at": "2026-12-01T10:30:00.000Z",
+  "answers": [
+    {
+      "question_id": "demo_q01",
+      "verdict": "favorite",
+      "choice": "pan",
+      "comment": "matches",
+      "t_sec": 15.2,
+      "in_sec": 12.5,
+      "out_sec": 18,
+      "confirmed_by": "operator_demo",
+      "answered_at": "2026-12-01T10:15:00.000Z"
+    },
+    {
+      "question_id": "demo_q02",
+      "verdict": "negative",
+      "t_sec": 15.97,
+      "marker_start_sec": 15.47,
+      "marker_end_sec": 16.47,
+      "confirmed_by": "operator_demo",
+      "answered_at": "2026-12-01T10:20:00.000Z",
+      "origin": "operator_marker",
+      "marker_id": "marker_demo_0002"
+    },
+    {
+      "question_id": "demo_q02",
+      "verdict": "comment",
+      "t_sec": 15.97,
+      "comment": "wrong version",
+      "confirmed_by": "operator_demo",
+      "answered_at": "2026-12-01T10:21:00.000Z",
+      "origin": "operator_marker",
+      "marker_id": "comment_demo_0003"
+    },
+    {
+      "question_id": "demo_q03",
+      "verdict": "negative",
+      "t_sec": 30,
+      "marker_start_sec": 30,
+      "marker_end_sec": 34,
+      "confirmed_by": "operator_demo",
+      "answered_at": "2026-12-01T10:25:00.000Z",
+      "origin": "operator_range",
+      "marker_id": "marker_demo_0004",
+      "marker_out_id": "marker_demo_0005"
+    }
+  ]
+}

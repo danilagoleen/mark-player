@@ -1,0 +1,11 @@
+{
+  "server": "http://127.0.0.1:8787",
+  "project_id": "demo_show",
+  "token": "example-token-field-not-a-secret",
+  "identity": { "user_id": "u_field", "role": "field", "station": "cart-1" },
+  "to": [],
+  "media": [{ "asset_id": "demo_asset_1", "path": "/Users/me/Movies/episode1_camA.mov", "fps": 25 }],
+  "player_dir": "/Users/me/Library/Application Support/ai.vetka.playerlab",
+  "data_dir": "/Users/me/mark-moment-adapter",
+  "poll_sec": 15
+}

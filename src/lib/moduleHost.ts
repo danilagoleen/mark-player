@@ -5,6 +5,8 @@
 // MCP-инструментам модуля: page.ready → host.hello → mcp.call ⇄ mcp.result.
 // Кода окна слоёв, Python, весов и ffmpeg в бандле плеера НЕТ.
 
+import { mediaFsPath } from "./mediaPath";
+
 export const MODULE_MANIFEST_SCHEMA = "vetka.cut.module/1";
 
 /** MCP-сервер модуля: streamable HTTP, stateless (requires.mcp_server в манифесте). */
@@ -207,20 +209,7 @@ export function candidateOutDir(mediaPath: string): string | null {  if (!mediaP
   return `${dir ? `${dir}/` : ""}${stem}.cut_index`;
 }
 
-/** src плеера — asset-URL (toAssetUrl); хосту нужен путь для out_dir. */
-export function mediaFsPath(mediaKey: string | null | undefined): string | null {
-  if (!mediaKey || mediaKey.startsWith("blob:")) return null;
-  const scheme = mediaKey.indexOf("://");
-  if (scheme < 0) return mediaKey;
-  try {
-    const afterHost = mediaKey.slice(scheme + 3).split(/[?#]/)[0] ?? "";
-    const slash = afterHost.indexOf("/");
-    const decoded = decodeURIComponent(slash < 0 ? "" : afterHost.slice(slash + 1));
-    return decoded || null;
-  } catch {
-    return null;
-  }
-}
+export { mediaFsPath };
 
 export type ModuleMcpStatus = "available" | "missing" | "error";
 

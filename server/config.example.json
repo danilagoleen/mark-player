@@ -1,0 +1,38 @@
+{
+  "roles": {
+    "field": ["view", "create"],
+    "producer": ["view", "create", "approve"],
+    "editor": ["view", "create", "approve", "send_to_agents"],
+    "agent": ["view", "create"],
+    "client": ["view", "create", "approve"],
+    "guest": ["view"]
+  },
+  "users": [
+    { "user_id": "u_field", "name": "Field operator", "token": "example-token-field-not-a-secret" },
+    { "user_id": "u_producer", "name": "Producer", "token": "example-token-producer-not-a-secret" },
+    { "user_id": "u_editor", "name": "Editor", "token": "example-token-editor-not-a-secret" },
+    { "user_id": "u_agent", "name": "Checking agent", "token": "example-token-agent-not-a-secret" },
+    { "user_id": "u_client", "name": "Reviewer", "token": "example-token-client-not-a-secret" },
+    { "user_id": "u_guest", "name": "Viewer only", "token": "example-token-guest-not-a-secret" }
+  ],
+  "projects": [{ "project_id": "demo_show", "title": "Demo show" }],
+  "assets": [{ "asset_id": "demo_asset_1", "project_id": "demo_show", "title": "Episode 1, camera A" }],
+  "members": [
+    { "project_id": "demo_show", "user_id": "u_field", "role": "field" },
+    { "project_id": "demo_show", "user_id": "u_producer", "role": "producer" },
+    { "project_id": "demo_show", "user_id": "u_editor", "role": "editor" },
+    { "project_id": "demo_show", "user_id": "u_agent", "role": "agent" },
+    { "project_id": "demo_show", "user_id": "u_client", "role": "client" },
+    { "project_id": "demo_show", "user_id": "u_guest", "role": "guest" }
+  ],
+  "routes": [
+    { "project_id": "demo_show", "from": "field", "to": "agent" },
+    { "project_id": "demo_show", "from": "field", "to": "editor" },
+    { "project_id": "demo_show", "from": "agent", "to": "editor" },
+    { "project_id": "demo_show", "from": "editor", "to": "agent" },
+    { "project_id": "demo_show", "from": "editor", "to": "producer" },
+    { "project_id": "demo_show", "from": "producer", "to": "editor" },
+    { "project_id": "demo_show", "from": "client", "to": "editor" },
+    { "project_id": "demo_show", "from": "editor", "to": "client" }
+  ]
+}

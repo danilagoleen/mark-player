@@ -4,6 +4,7 @@ import pkg from "../../package.json";
 import appSrc from "../App.tsx?raw";
 import {
   AgentVerbError,
+  ackNotice,
   QUEUE_ACK_VERSION,
   QUEUE_CMD_VERSION,
   ackErrorFor,
@@ -346,5 +347,116 @@ describe("answers ack", () => {
     rememberQuestionCommandId("/idx/queue_x.playlist.json", "x-1");
     expect(readQuestionCommandId("/idx/queue_x.playlist.json")).toBe("x-1");
     expect(readQuestionCommandId("/idx/other.playlist.json")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Шаг 3 «общего контракта» (tb_1798301973_26771_3): export_markers и import_markers.
+// ---------------------------------------------------------------------------
+import queueRs from "../../src-tauri/src/command_queue.rs?raw";
+import {
+  QUEUE_VERBS,
+  exportMarkersFileName,
+  exportsDirFor,
+  exportMarkersScope,
+} from "./agentQueue";
+
+describe("шаг 3: глаголы export_markers и import_markers", () => {
+  it("оба глагола в списке очереди, команда разбирается", () => {
+    expect(QUEUE_VERBS).toContain("export_markers");
+    expect(QUEUE_VERBS).toContain("import_markers");
+    const e = parseAgentCommand(cmd({ verb: "export_markers", id: "exp-1", args: { scope: "current" } }));
+    expect(e.ok).toBe(true);
+    const i = parseAgentCommand(cmd({ verb: "import_markers", id: "imp-1", args: { path: "/tmp/x.markers.json" } }));
+    expect(i.ok).toBe(true);
+  });
+
+  it("список глаголов Rust совпадает со списком TypeScript", () => {
+    const m = /pub const VERBS: &\[&str\] = &\[([\s\S]*?)\];/.exec(queueRs);
+    expect(m).not.toBeNull();
+    const rust = (m?.[1].match(/"([a-z_]+)"/g) ?? []).map((s) => s.replace(/"/g, ""));
+    expect([...rust].sort()).toEqual([...QUEUE_VERBS].sort());
+  });
+
+  it("Rust проверяет путь import_markers как у open_file (args.path обязателен)", () => {
+    expect(/matches!\(verb, "open_playlist" \| "open_file" \| "import_markers"\)/.test(queueRs)).toBe(true);
+  });
+
+  it("имя файла экспорта по id команды и папка рядом с playlists/", () => {
+    expect(exportMarkersFileName("exp-1")).toBe("exp-1.markers.json");
+    expect(exportsDirFor("/root/ai.vetka.playerlab/playlists")).toBe("/root/ai.vetka.playerlab/exports");
+    expect(exportsDirFor("/root/ai.vetka.playerlab/playlists/")).toBe("/root/ai.vetka.playerlab/exports");
+  });
+
+  it("scope: по умолчанию current, чужое значение отвергается", () => {
+    expect(exportMarkersScope({})).toBe("current");
+    expect(exportMarkersScope({ scope: "current" })).toBe("current");
+    expect(exportMarkersScope({ scope: "all" })).toBeNull();
+    expect(exportMarkersScope({ scope: 3 })).toBeNull();
+  });
+
+  it("ack export_markers несёт путь и число маркеров, ack import_markers число и дубли", () => {
+    const ex = buildAck({
+      id: "exp-1",
+      verb: "export_markers",
+      status: "done",
+      result: { path: "/r/exports/exp-1.markers.json", markers: 4, media_path: "/v/clip.mp4" },
+    });
+    expect(ex.result).toMatchObject({ path: "/r/exports/exp-1.markers.json", markers: 4 });
+    expect(describeAck(ex)).toBe("Agent: export_markers — done: 4 markers → exp-1.markers.json.");
+    const im = buildAck({
+      id: "imp-1",
+      verb: "import_markers",
+      status: "done",
+      result: { added: 3, duplicates: 1, skipped: 0, media_path: "/v/clip.mp4" },
+    });
+    expect(describeAck(im)).toBe("Agent: import_markers — done: 3 added, 1 already present.");
+    expect(describeAck(buildAck({ id: "x", verb: "open_playlist", status: "done", result: { entries: 2, questions: 0, materialized: 0, warnings: [] } }))).toBe(
+      "Agent: open_playlist — done: 2 entries.",
+    );
+  });
+
+  it("App исполняет оба глагола и не открывает порт", () => {
+    expect(/case "export_markers":/.test(appSrc)).toBe(true);
+    expect(/case "import_markers":/.test(appSrc)).toBe(true);
+    expect(/TcpListener|WebSocket\(/.test(appSrc)).toBe(false);
+  });
+
+  it("меню и глагол берут импорт из одного места (buildImportedMarkers)", () => {
+    const uses = appSrc.match(/buildImportedMarkers\(/g) ?? [];
+    expect(uses.length).toBe(1);
+    expect(/importMarkersTextRef\.current/.test(appSrc)).toBe(true);
+  });
+});
+
+describe("тихая команда (args.quiet): человеку говорят только о новых маркерах", () => {
+  const exported = buildAck({ id: "q1", verb: "export_markers", status: "done", result: { path: "/x/q1.markers.json", markers: 2, media_path: "/v.mov" } });
+  const imported = (added: number) =>
+    buildAck({ id: "q2", verb: "import_markers", status: "done", result: { added, duplicates: 0, skipped: 0, media_path: "/v.mov" } });
+  const failed = buildAck({ id: "q3", verb: "export_markers", status: "error", error: { code: "no_markers", message: "нет" } });
+
+  it("молчит об экспорте, ошибке и пустом импорте", () => {
+    for (const ack of [exported, failed, imported(0)]) expect(ackNotice({ quiet: true }, ack)).toBeNull();
+  });
+  it("сообщает о пришедших маркерах", () => {
+    expect(ackNotice({ quiet: true }, imported(1))).toBe(describeAck(imported(1)));
+  });
+  it("без quiet всё как было", () => {
+    for (const ack of [exported, failed, imported(0)]) expect(ackNotice({}, ack)).toBe(describeAck(ack));
+    expect(ackNotice(undefined, exported)).toBe(describeAck(exported));
+  });
+  it("ошибка несёт, какое видео открыто", () => {
+    const error = ackErrorFor(new AgentVerbError("no_markers", "нет", { media_path: "/v.mov", content_hash: "ch1:a" }));
+    expect(buildAck({ id: "q4", verb: "export_markers", status: "error", error }).error).toEqual({
+      code: "no_markers",
+      message: "нет",
+      media_path: "/v.mov",
+      content_hash: "ch1:a",
+    });
+  });
+  it("App уведомляет через ackNotice и называет открытое видео в no_markers", () => {
+    expect(appSrc).toContain("ackNotice(parsed.ok ? parsed.cmd.args : undefined, ack)");
+    expect(appSrc).not.toContain("setContextToast(describeAck(ack))");
+    expect(appSrc).toMatch(/AgentVerbError\(\s*"no_markers",\s*"export_markers[^"]*",\s*\{ media_path: mediaFsPath\(mediaKey\)/);
   });
 });

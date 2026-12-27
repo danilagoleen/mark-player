@@ -3,7 +3,11 @@
 Как агенту без GUI, одними файлами, положить ШТАТНЫЕ маркеры плеера
 (in/out, комментарии) для видео — чтобы их увидели и плеер, и Premiere.
 
-Протокол: этапы 6, 7, 11 — `docs/218_ph_CUT_CATALOG/CUT_PRODUCTION_PROTOCOL_2026-10-09.md`.
+Протокол: этапы 6, 7, 11 внутреннего протокола производства VETKA
+(CUT_PRODUCTION_PROTOCOL; в публичном репозитории плеера его нет, всё нужное
+агенту плеера описано ниже).
+Вход для чужого агента (одна команда, правила, платформы): `AGENTS.md` в корне
+плеера. Пути в этом документе — от корня плеера.
 Живой манифест кнопок: `window.vetkaPlayerLab.manifest()` в запущенном плеере.
 
 **Правило №1.** Агент сначала ищет готовый инструмент в этом документе.
@@ -13,7 +17,7 @@
 **Запустить плеер и показать момент — одна команда.** Оператор сказал
 «запусти плеер» / «покажи моменты» / «open the player» — искать в интернете
 нечего: §0.3 `{#hpdm-playerctl}`,
-`python3 player_playground/scripts/player_ctl.py launch`.
+`python3 scripts/player_ctl.py launch`.
 
 ## 0. Что такое штатные маркеры <!-- {#hpdm-s0} -->
 
@@ -27,14 +31,15 @@
 `{#hpdm-brackets3}`.
 
 Честно: плеер НЕ подбирает файлы-спутники сам при открытии видео.
-Импорт — явный: меню File → Import или вызов `window.vetkaPlayerLab`
-(см. §3). Файл, просто лежащий рядом с видео, маркеров не даст.
+Импорт — явный: меню File → Import, вызов `window.vetkaPlayerLab` (см. §3) или,
+с 0.26.25, глагол очереди `import_markers` (§5.5.3). Файл, просто лежащий рядом
+с видео, маркеров не даст.
 
 ## 0.1. Глаголы агента: что плеер уже умеет <!-- {#hpdm-s01} -->
 
 Одно описание с манифестом кнопок (`window.vetkaPlayerLab.manifest().verbs`,
 `manifest_version: 2`, [task:tb_1792532431_93509_9]) — здесь та же таблица
-для чтения глазами (разведка `RECON_PLAYER_FOR_AGENT_2026-10-21.md` §2/§4).
+для чтения глазами (внутренняя разведка VETKA от 21.10, §2/§4).
 Статус: **есть** — работает сейчас, **частично** — работает не в той форме,
 что нужна агенту, **нет** — не реализовано. Транспорт: `file` — глагол
 через файл-артефакт, `file-queue` — очередь команд (пока пусто намеренно),
@@ -49,6 +54,8 @@
 | `caption` | есть | оба | `text` — показ на `in_sec`..`out_sec` записи | подпись поверх кадра; в Premiere не уезжает | file |
 | `next` | есть | оба | — | следующая запись плейлиста | file-queue |
 | `pause` | есть | оба | `t_sec` (необязательно) | пауза (в `t_sec`, если задан) | file-queue |
+| `export_markers` | есть | оба | `scope` (необязательно, только `current`: открытое видео; видео должно быть открыто) | файл Markers JSON (формат `.sos.json` с полями момента) в `exports/<id команды>.markers.json`; ack: `path`, `markers`; `approve` и `return` уходят исходным `kind` | file-queue |
+| `import_markers` | есть | оба | путь к файлу Markers JSON (проверяется как у `open_file`) | маркеры на шкале и в хранилище; ack: `added`, `duplicates`, `skipped`, `media_path`; повтор того же файла дублей не даёт | file-queue |
 | `ask_and_answer` | есть | оба | `question_id`, `verdict` | reply-маркер + `.answers.json` | file |
 | `show_session` | есть | агент (пишет плеер) | — | где человек остановился, что отметил | file |
 
@@ -57,7 +64,7 @@
 поверх кадра на `in_sec`..`out_sec`, транспорт `file`; в SRT-маркеры не
 подмешивается и в Premiere не уезжает. Порт/POST/deep link не заводились.
 
-Схемы данных (одно место, сверяется тестом с манифестом кнопок): `vetka.cut.question_playlist/1`, `sos_version 0.3`, `srt-markers`.
+Схемы данных (одно место, сверяется тестом с манифестом кнопок): `vetka.cut.question_playlist/1`, `sos_version 0.3`, `srt-markers`, `vetka.cut.moment_event/1`.
 
 ## 0.2. Карта «поле записи → где это видит оператор» <!-- {#hpdm-fieldmap} -->
 
@@ -92,23 +99,29 @@
 ## 0.3. Как агенту открыть плеер: одна команда <!-- {#hpdm-playerctl} -->
 
 [task:tb_1794852208_51008_1] Раньше на «запусти плеер» агент искал в сети, что
-это такое. Теперь есть кнопка REFLEX `vetka_player_ctl` (зарегистрирована
-`scripts/release/add_tool.sh`, ищется по словам «плеер», «запусти плеер», «покажи
-моменты», «player», «open player», «play range») и скрипт без зависимостей
-`player_playground/scripts/player_ctl.py`. Он кладёт команду в `inbox/` (§5.5),
-ждёт `ack/` и печатает ответ.
+это такое. Теперь есть скрипт без зависимостей `scripts/player_ctl.py` (путь от
+корня плеера). Он кладёт команду в `inbox/` (§5.5), ждёт `ack/` и печатает
+ответ. Внутри монорепо VETKA ту же команду отдаёт кнопка REFLEX
+`vetka_player_ctl` (ищется по словам «плеер», «запусти плеер», «покажи
+моменты»); вне VETKA она не нужна, достаточно скрипта. Короткий вход для чужого
+агента, с правилами и честной оговоркой про платформы, лежит в `AGENTS.md`.
 
 ```
-python3 player_playground/scripts/player_ctl.py launch
-python3 player_playground/scripts/player_ctl.py --by Beta play_range --file /Volumes/x/clip.mov 812.4 819
-python3 player_playground/scripts/player_ctl.py --by Beta open_playlist --inline questions.json
-python3 player_playground/scripts/player_ctl.py read_answers --cmd <id из вывода open_playlist>
-python3 player_playground/scripts/player_ctl.py status
+python3 scripts/player_ctl.py launch
+python3 scripts/player_ctl.py --by Beta play_range --file /Volumes/x/clip.mov 812.4 819
+python3 scripts/player_ctl.py --by Beta open_playlist --inline questions.json
+python3 scripts/player_ctl.py read_answers --cmd <id из вывода open_playlist>
+python3 scripts/player_ctl.py status
 ```
+
+Платформа: скрипт ищет и запускает плеер средствами macOS (`open`, `ps`), на
+Windows он не проверен (`AGENTS.md`, раздел «Platforms, honestly»).
 
 Глаголы: `launch`, `status`, `open_file`, `open_playlist` (путь или `--inline`),
 `seek`, `play_range` (с `--file` сначала откроет файл), `pause`, `next`,
-`read_answers` (`--cmd <id>` или `--playlist <путь>`). `--by` — ваша роль.
+`read_answers` (`--cmd <id>` или `--playlist <путь>`), `export-markers` (`--scope current`,
+в ack путь файла и число маркеров) и `import-markers <путь>` (вернуть такой файл в открытое видео).
+`--by` — ваша роль.
 
 Правила, на которых скрипт не уступает:
 
@@ -186,6 +199,17 @@ start_sec, end_sec}]` — лишнее отбрасывается, неизве�
 Markers (JSON)…. Привязка к видео — по `media_path` (копия/переименование
 находится по `content_hash`, `null` = хеш неизвестен, честно).
 
+**Поля момента (0.26.24, [task:tb_1798301940_26771_2]).** Маркер несёт восемь необязательных
+полей контракта `docs/MOMENT_EVENT_CONTRACT.md`: `contract`, `project_id`, `asset_id`, `source`,
+`fps`, `user_id`, `role`, `station`. Они приходят из импортируемого Markers JSON или из записи
+плейлиста-вопроса (на самой записи, рядом с `question_id`: их получает каждый маркер записи) и
+уезжают в sidecar `.sos.json`, `<плейлист>.markers.json` и `answers.json` (там это поля маркера-ответа).
+Плеер сам не придумывает и не заполняет их, UI для ручной правки нет. Нет поля у маркера: нет и
+ключа в файле, старые файлы остаются теми же. Настоящий `project_id` перекрывает заглушку `cut_demo`,
+сама заглушка наружу не пишется. Годное значение: непустая строка не длиннее 256 символов или
+`fps` больше нуля, остальное отбрасывается. SRT, XML, EDL и текстовые выгрузки этих полей не несут.
+Виды `approve` и `return` плеер по-прежнему читает как `favorite`.
+
 Точные имена файлов экспорта (UPD 13.10, [task:tb_1791907340_49359_1]):
 Export → Current Video → Markers (JSON/SOS)… пишет `<имя>.sos.json`
 (по имени текущего видео; `App.tsx:performExportJson`). Export → Playlist →
@@ -201,7 +225,9 @@ sibling `<имя>.json.answers.json` (с 0.25.74, [task:tb_1791885959_77379_1]).
 Варианты: (а) оператор открывает видео и жмёт File → Import → …;
 (б) агент в десктопе вызывает `vetkaPlayerLab.importSubtitlesText(text,
 mediaPath)` — `mediaPath` обязан совпадать с открытым файлом, иначе тост
-«open a video first». После импорта маркеры — штатные: видны на шкале,
+«open a video first»; (в) с 0.26.25 агент кладёт в `inbox/` команду `import_markers`
+(путь к файлу Markers JSON), см. §5.5.3: ни окна, ни `window.vetkaPlayerLab` не нужно.
+После импорта маркеры — штатные: видны на шкале,
 в окне Comments, едут в экспорт.
 
 ## 4. Как маркеры уходят в Premiere
@@ -617,7 +643,7 @@ playlists/  queue_<id>.playlist.json ← inline-подборка из коман
 }
 ```
 
-- Глаголы: `open_playlist`, `open_file`, `seek`, `play_range`, `next`, `pause`.
+- Глаголы: `open_playlist`, `open_file`, `seek`, `play_range`, `next`, `pause`, `export_markers`, `import_markers`.
 - `open_playlist` берёт `args.path` **или** `args.entries[]` (подборка/форма
   вопроса). Inline-записи плеер сохраняет в `playlists/queue_<id>.playlist.json`
   и открывает как обычный вопрос-плейлист — `in`/`out` становятся штатными
@@ -654,7 +680,9 @@ playlists/  queue_<id>.playlist.json ← inline-подборка из коман
 `path_not_file`, `path_forbidden`, `expired`, `execution_failed`, а у
 `open_playlist` ещё `empty_playlist` (в плейлисте нет записей),
 `no_questions` (вопрос-плейлист без единого `question_id`) и
-`not_a_playlist` (файл не плейлист и не пакет Беты).
+`not_a_playlist` (файл не плейлист и не пакет Беты). У `export_markers` и
+`import_markers` (§5.5.3) ещё `need_video`, `no_markers`, `invalid_file`, `read_failed`,
+`open_failed` (с 0.26.26).
 
 С 0.26.7 ([task:tb_1793543005_43420_1]):
 
@@ -771,6 +799,54 @@ playlists/  queue_<id>.playlist.json ← inline-подборка из коман
 `result.questions` и `result.materialized`: `questions` больше нуля, а
 `materialized` нулевой без предупреждения «already in markers» — повод
 спросить оператора, видит ли он карточку.
+
+### 5.5.3. Маркеры файлом: `export_markers` и `import_markers` <!-- {#hpdm-s553} --> ([task:tb_1798301973_26771_3], с 0.26.25)
+
+Шаг 3 «общего контракта»: маркеры человека, которые живут в хранилище плеера, выходят
+наружу и входят обратно без клика и без порта. Тот же конверт, что у остальных глаголов
+(`inbox/<id>.cmd.json`, `ack/<id>.ack.json`, `cmd_version` 1, `expires_at`, идемпотентность
+по `id`, at-least-once). Ни сети, ни порта, ни кнопок в интерфейсе.
+
+```bash
+python3 scripts/player_ctl.py open_file /abs/clip.mp4
+python3 scripts/player_ctl.py export-markers                 # ack: путь файла и число маркеров
+python3 scripts/player_ctl.py import-markers /abs/m.markers.json
+```
+
+- **`export_markers`**: `args.scope` необязателен, значение только `current` (маркеры
+  открытого видео; `all` плеер отвергает с `invalid_args`). Видео должно быть открыто
+  (`open_file`), иначе `need_video`; нет маркеров, то `no_markers`. Файл (тот же формат, что
+  Export → JSON, `sos_version` 0.3, поля момента шага 2) ложится в
+  `<app data>/exports/<id команды>.markers.json`. В ack: `result.path`, `result.markers`,
+  `result.media_path`. С 0.26.27 `media_path` в файле и в ack — путь к видео (пусто, если пути
+  нет), а не адрес, с которого плеер его играет; у `no_markers` в `error` лежат `media_path` и
+  `content_hash` открытого видео. `args.quiet: true` убирает уведомление на экране (у
+  `import_markers` остаётся уведомление о добавленных маркерах). Маркер без `anchor_sec` встаёт
+  на `start_sec`. Каждое событие проходит схему контракта
+  (`docs/schemas/moment_event.v1.schema.json`).
+- **`import_markers`**: `args.path` обязателен, путь проверяется как у `open_file` (файл,
+  внутри `$HOME`, `/Volumes`, `$TEMP`). Файл читается так же, как меню File → Import:
+  объект с `markers[]` или голый массив; если файл называет видео (`media_path`), плеер его
+  откроет, иначе маркеры ложатся на уже открытое (нет видео, то `need_video`). Маркеры
+  видны на шкале и лежат в хранилище. В ack: `result.added`, `result.duplicates`,
+  `result.skipped`, `result.media_path`. Дедуп по `marker_id`: тот же файл второй раз даёт
+  `added: 0`, `duplicates: N`; та же команда второй раз не исполняется вовсе (ack из памяти).
+  Если файл называет видео, а оно не открылось (формат не играется, файла нет или он не
+  читается, плеер не переключился за 2 с), ответ `open_failed` и ни один маркер не добавляется
+  (с 0.26.26, [task:tb_1798362940_16586_2]; меню Import ведёт себя так же).
+- **`approve` и `return`** ([task:tb_1798301973_26771_3], слово Данилы 27.12): новых значков
+  нет. В плеере `approve` рисуется как звезда (`favorite`), `return` как негатив
+  (`negative`), но исходный вид сохраняется в поле маркера `event_kind` и в экспорте
+  (`export_markers`, Export → JSON, экспорт плейлиста) пишется как `kind`. Круг
+  «файл с `approve` → `import_markers` → `export_markers`» возвращает `approve`. Неизвестный
+  `kind` по-прежнему читается как `favorite` без `event_kind` (легаси). Выжимка
+  `answers.json` не меняется: `verdict` там по-прежнему `favorite` или `negative`.
+- **Что НЕ входит**: автосохранение sidecar на каждое изменение (отдельное решение оператора);
+  SRT, XML, EDL и текст `approve`/`return` не различают (они видят `favorite` и `negative`,
+  это шаг 7).
+- **Честная оговорка**: запись `exports/<id>.markers.json` в живом приложении (права Tauri
+  fs) проверяется только сборкой по слову оператора; до неё это проверено тестами, веб-сборкой
+  и Rust-тестами проверки пути.
 
 ## 5.6. Подпись поверх кадра: поле `caption` <!-- {#hpdm-s56} -->
 
@@ -917,7 +993,7 @@ P сравнивает: порядок clipitem, `name` = basename, файлов
 
 ### Фикстура и тест
 
-`player_playground/tests/conformance/palette_v01/`:
+`tests/conformance/palette_v01/`:
 
 | Файл | Что это |
 |---|---|
@@ -982,9 +1058,10 @@ prompt поправить). Статусов open/done больше нет (уб
 
 Файл — обычный markdown в репозитории, агент индексации
 (cut-player-mcp, другой репозиторий) читает его напрямую из git.
-Путь зависит от того, откуда сидит агент: из корня репо —
-`player_playground/docs/AGENT_DATA_MANIFEST.md`, из папки плеера —
-`docs/AGENT_DATA_MANIFEST.md` (оба имени отдаёт `manifest()`:
-`dataManifest` / `dataManifestInPlayer`).
+Путь зависит от того, откуда сидит агент: из корня плеера (в публичном
+репозитории это корень репо) — `docs/AGENT_DATA_MANIFEST.md`; из корня
+монорепо VETKA — `player_playground/docs/AGENT_DATA_MANIFEST.md` (оба имени
+отдаёт `manifest()`: `dataManifestInPlayer` / `dataManifest`). Все остальные
+пути в этом документе даны от корня плеера.
 Отдельный MCP-тул-указатель (`cut_player_read_manifest`) — follow-up
 для Phi, здесь не делается.

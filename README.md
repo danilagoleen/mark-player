@@ -1,12 +1,12 @@
-# Mark Player 0.26.22 beta, by VETKA lab
+# Mark Player 0.26.27 beta, by VETKA lab
 
 <img src="docs/screenshots/icon-128.png" width="128" alt="Mark Player icon">
 
 Marker-first video review: open a file, mark the moments, land them in Premiere — frame-accurately.
 
-[⬇ Download for macOS (Apple Silicon)](https://github.com/danilagoleen/mark-player/releases/download/v0.26.22/Mark.Player_0.26.22_aarch64.dmg) ·
-[Intel Mac](https://github.com/danilagoleen/mark-player/releases/download/v0.26.22/Mark.Player_0.26.22_x64.dmg) ·
-[Windows](https://github.com/danilagoleen/mark-player/releases/download/v0.26.22/Mark.Player_0.26.22_x64-setup.exe)
+[⬇ Download for macOS (Apple Silicon)](https://github.com/danilagoleen/mark-player/releases/download/v0.26.27/Mark.Player_0.26.27_aarch64.dmg) ·
+[Intel Mac](https://github.com/danilagoleen/mark-player/releases/download/v0.26.27/Mark.Player_0.26.27_x64.dmg) ·
+[Windows](https://github.com/danilagoleen/mark-player/releases/download/v0.26.27/Mark.Player_0.26.27_x64-setup.exe)
 
 [![Watch it in action (1 min) — mark the moments, land them in Premiere](docs/promo/promo_poster.jpg)](https://github.com/user-attachments/assets/098c218f-5e4e-4c8f-ab3b-382bffc51d17)
 
@@ -58,9 +58,9 @@ Marilyn marked the frames she didn't like. Now any producer marks right in the p
 Grab the latest beta from
 **[Releases](https://github.com/danilagoleen/mark-player/releases)**:
 
-- **macOS Apple Silicon** — `Mark.Player_0.26.22_aarch64.dmg`
-- **macOS Intel** — `Mark.Player_0.26.22_x64.dmg`
-- **Windows 10/11** — `Mark.Player_0.26.22_x64-setup.exe` (installer) or `Mark.Player_0.26.22_x64_en-US.msi`
+- **macOS Apple Silicon** — `Mark.Player_0.26.27_aarch64.dmg`
+- **macOS Intel** — `Mark.Player_0.26.27_x64.dmg`
+- **Windows 10/11** — `Mark.Player_0.26.27_x64-setup.exe` (installer) or `Mark.Player_0.26.27_x64_en-US.msi`
 
 ## Installation (macOS)
 
@@ -105,6 +105,22 @@ quietly and tells you only if an update is waiting.
 Bonus of in-app updates: a build downloaded by the app itself never gets
 the macOS quarantine flag, so there is no **Open Anyway** dance after
 updating — only the very first install from `.dmg` needs it.
+
+## For AI agents
+
+An agent controls the player with command files (`inbox/` and `ack/`), with no
+port, no login and no GUI. Start with [AGENTS.md](AGENTS.md): one launch
+command, the rules that save time, and an honest platform note (macOS is the
+tested path). The full contract is
+[docs/AGENT_DATA_MANIFEST.md](docs/AGENT_DATA_MANIFEST.md) (in Russian).
+
+## Team server and adapter (preview)
+
+`server/` is a small reference server for sharing moments between people, and
+`adapter/` connects a player to it; see
+[docs/REFERENCE_SERVER.md](docs/REFERENCE_SERVER.md) (in Russian). Tested on
+one Mac only: **not** tested between two real machines, nor on Windows or
+Intel. The server has no TLS, so do not expose it to the public internet.
 
 ## Run from source
 
@@ -152,7 +168,7 @@ Native bundles land in
 - **Agent question-playlists:** an agent hands one JSON of question-brackets
   (`vetka.cut.question_playlist/1`); import writes them as native markers
   right away, no buttons to press. Answers come back as replies in the
-  Comments window (see `player_playground/docs/AGENT_DATA_MANIFEST.md`).
+  Comments window (see [docs/AGENT_DATA_MANIFEST.md](docs/AGENT_DATA_MANIFEST.md)).
 - **Comments & Markers windows:** every marker with its author (`M` opens
   with the comments-only filter); In–Out Play scissors with no watched-gate;
   selection sum `[timecode]` under the playhead.

@@ -1,0 +1,5 @@
+**
+!server/package.json
+!server/openapi.json
+!server/src/**
+!docs/schemas/moment_event.v1.schema.json

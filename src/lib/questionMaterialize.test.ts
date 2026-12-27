@@ -373,3 +373,55 @@ describe("(c) слот-дедуп: сдвинутый маркер не плод
     expect(line).toMatch(/already in markers/);
   });
 });
+
+// Шаг 2 «общего контракта» (tb_1798301940_26771_2): агент в плейлисте-вопросе задаёт
+// поля момента на записи; материализованные маркеры несут их, настоящий project_id
+// перекрывает заглушку cut_demo. Плеер сам ничего не заполняет.
+describe("материализация несёт поля момента записи (шаг 2)", () => {
+  const ENTRY = {
+    question_id: "q7",
+    question: "Тот же план?",
+    in_sec: 1,
+    out_sec: 4,
+    markers: [{ kind: "comment" as const, t_sec: 2, text: "граница" }],
+  };
+
+  it("все маркеры записи (in, out, комментарий) получают поля записи", () => {
+    const got = materializeQuestionEntry(
+      { ...ENTRY, project_id: "proj_demo_1", asset_id: "asset_demo_7", source: "camera_a", fps: 25, user_id: "agent_u_1", role: "agent", station: "agent_host_1", contract: "vetka.cut.moment_event/1" } as never,
+      CTX,
+    );
+    expect(got).toHaveLength(3);
+    for (const m of got) {
+      expect(m).toMatchObject({
+        project_id: "proj_demo_1",
+        asset_id: "asset_demo_7",
+        source: "camera_a",
+        fps: 25,
+        user_id: "agent_u_1",
+        role: "agent",
+        station: "agent_host_1",
+        contract: "vetka.cut.moment_event/1",
+      });
+    }
+  });
+
+  it("запись без полей: прежняя заглушка и ни одного нового ключа", () => {
+    const got = materializeQuestionEntry(ENTRY, CTX);
+    for (const m of got) {
+      expect(m.project_id).toBe("cut_demo");
+      for (const k of ["contract", "asset_id", "source", "fps", "user_id", "role", "station"]) {
+        expect(k in m).toBe(false);
+      }
+    }
+  });
+
+  it("негодные значения отбрасываются, остальное едет", () => {
+    const got = materializeQuestionEntry({ ...ENTRY, asset_id: "  ", fps: -3, role: "editor" } as never, CTX);
+    for (const m of got) {
+      expect("asset_id" in m).toBe(false);
+      expect("fps" in m).toBe(false);
+      expect(m).toMatchObject({ role: "editor", project_id: "cut_demo" });
+    }
+  });
+});

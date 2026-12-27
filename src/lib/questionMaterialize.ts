@@ -4,6 +4,7 @@
 // с автором agent:<роль>). Чистый модуль без DOM/LS-зависимостей.
 import type { QuestionBox, QuestionEntryFields, QuestionMarker } from "./questionPlaylist";
 import { WHOLE_FILE_MARKER_SUFFIX, isQuestionPlaylist, normalizeQuestionEntry } from "./questionPlaylist";
+import { pickMomentFields, type MomentFields } from "./momentFields";
 import type { QuestionPlaylist } from "./questionPlaylist";
 import type { Playlist } from "./playlist";
 import { AGENT_AUTHOR_PREFIX } from "./commentAuthor";
@@ -18,7 +19,7 @@ function clampLabel(raw: string): string {
 
 // Полная форма штатного маркера (зеркало PlayerTimeMarker из App.tsx /
 // BareMarker из панелей: лишнего не требуем, недостающего не пишем).
-export interface MaterializedMarker {
+export interface MaterializedMarker extends MomentFields {
   marker_id: string;
   // tb_1791809796_24701_1: вопрос хранит свой id полем — обратный разбор
   // санитизированного id не нужен (выжимка answersFromMarkers берёт отсюда).
@@ -146,6 +147,10 @@ export function materializeQuestionEntry(
   if (!entry || typeof entry !== "object") return [];
   const qid = typeof entry.question_id === "string" ? entry.question_id.trim() : "";
   if (!qid) return [];
+  // Шаг 2 «общего контракта» (tb_1798301940_26771_2): поля момента записи (asset_id, source,
+  // project_id, fps, user_id, role, station, contract) едут в каждый её маркер; настоящий
+  // project_id перекрывает заглушку cut_demo из baseMarker. Своих значений плеер не ставит.
+  const moment = pickMomentFields(entry);
   const out: MaterializedMarker[] = [];
   const question = typeof entry.question === "string" ? entry.question.trim() : "";
   const hypothesis = typeof entry.hypothesis === "string" ? entry.hypothesis.trim() : "";
@@ -158,6 +163,7 @@ export function materializeQuestionEntry(
   if (inSec !== undefined) {
     out.push({
       ...baseMarker(ctx, materializedMarkerId(qid, "in"), qid),
+      ...moment,
       kind: "in",
       start_sec: inSec,
       end_sec: inSec,
@@ -169,6 +175,7 @@ export function materializeQuestionEntry(
   if (inSec === undefined) {
     out.push({
       ...baseMarker(ctx, materializedMarkerId(qid, WHOLE_FILE_MARKER_SUFFIX), qid),
+      ...moment,
       kind: "comment",
       start_sec: 0,
       end_sec: 0,
@@ -180,6 +187,7 @@ export function materializeQuestionEntry(
   if (outSec !== undefined && inSec !== undefined && outSec > inSec) {
     out.push({
       ...baseMarker(ctx, materializedMarkerId(qid, "out"), qid),
+      ...moment,
       kind: "out",
       start_sec: outSec,
       end_sec: outSec,
@@ -197,6 +205,7 @@ export function materializeQuestionEntry(
     const mText = typeof m.text === "string" ? m.text.trim() : "";
     out.push({
       ...baseMarker(ctx, materializedMarkerId(qid, `c${i}`), qid),
+      ...moment,
       kind,
       start_sec: t,
       end_sec: t,

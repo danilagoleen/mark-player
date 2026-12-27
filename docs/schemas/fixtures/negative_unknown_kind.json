@@ -1,0 +1,9 @@
+{
+  "marker_id": "neg_kind_001",
+  "kind": "highlight",
+  "start_sec": 1,
+  "end_sec": 2,
+  "anchor_sec": 1.5,
+  "text": "this kind is not in the contract",
+  "author": "reviewer_a"
+}

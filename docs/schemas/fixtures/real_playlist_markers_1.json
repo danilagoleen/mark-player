@@ -1,0 +1,56 @@
+{
+  "playlist_markers_version": "1",
+  "source": "cut_player",
+  "playlist": "demo_review",
+  "generated_at": "2026-12-01T11:00:00.000Z",
+  "files": [
+    {
+      "file": "/media/demo/clip_a.mov",
+      "markers": [
+        {
+          "marker_id": "comment_demo_a1",
+          "kind": "comment",
+          "start_sec": 82.9,
+          "end_sec": 83.9,
+          "anchor_sec": 83.4,
+          "label": "note",
+          "text": "check the transition here",
+          "author": "reviewer_a",
+          "reply_to": "",
+          "created_at": "2026-12-01T10:00:00.000Z"
+        },
+        {
+          "marker_id": "reply_demo_a2",
+          "kind": "favorite",
+          "start_sec": 82.9,
+          "end_sec": 83.9,
+          "anchor_sec": 83.4,
+          "label": "star",
+          "text": "yes, matches",
+          "author": "editor_b",
+          "reply_to": "comment_demo_a1",
+          "created_at": "2026-12-01T10:05:00.000Z"
+        }
+      ],
+      "provisional_events": []
+    },
+    {
+      "file": "/media/demo/clip_b.mov",
+      "markers": [
+        {
+          "marker_id": "marker_demo_b1",
+          "kind": "negative",
+          "start_sec": 119.5,
+          "end_sec": 120.5,
+          "anchor_sec": 120,
+          "label": "minus",
+          "text": "",
+          "author": "reviewer_a",
+          "reply_to": "",
+          "created_at": "2026-12-01T10:08:00.000Z"
+        }
+      ],
+      "provisional_events": []
+    }
+  ]
+}

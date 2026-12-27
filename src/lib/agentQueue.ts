@@ -21,6 +21,9 @@ export const QUEUE_VERBS = [
   "play_range",
   "next",
   "pause",
+  // Шаг 3 «общего контракта» (tb_1798301973_26771_3): маркеры человека выходят и входят файлом.
+  "export_markers",
+  "import_markers",
 ] as const;
 
 export type QueueVerb = (typeof QUEUE_VERBS)[number];
@@ -38,6 +41,9 @@ export interface AgentCommand {
 export interface AgentAckError {
   code: string;
   message: string;
+  /** no_markers у export_markers: какое видео открыто. */
+  media_path?: string;
+  content_hash?: string;
 }
 
 /**
@@ -55,6 +61,23 @@ export interface OpenPlaylistResult {
   warnings: string[];
 }
 
+/** Итог export_markers: куда лёг файл Markers JSON и сколько в нём маркеров. */
+export interface ExportMarkersResult {
+  path: string;
+  markers: number;
+  media_path: string;
+}
+
+/** Итог import_markers: сколько маркеров легло, сколько уже было (по marker_id), сколько записей негодных. */
+export interface ImportMarkersResult {
+  added: number;
+  duplicates: number;
+  skipped: number;
+  media_path: string;
+}
+
+export type AckResult = OpenPlaylistResult | ExportMarkersResult | ImportMarkersResult;
+
 export interface AgentAck {
   ack_version: typeof QUEUE_ACK_VERSION;
   id: string;
@@ -63,7 +86,7 @@ export interface AgentAck {
   at: string;
   /** какая сборка плеера ответила; у ack плеера ≤0.26.6 и у ack, которые пишет Rust, поля нет */
   player_version: string;
-  result?: OpenPlaylistResult;
+  result?: AckResult;
   error?: AgentAckError;
 }
 
@@ -72,18 +95,29 @@ export function playerVersion(): string {
   return typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";
 }
 
+export interface OpenMediaRef {
+  media_path?: string | null;
+  content_hash?: string | null;
+}
+
+function openMediaFields({ media_path, content_hash }: OpenMediaRef): Pick<AgentAckError, "media_path" | "content_hash"> {
+  return { ...(media_path ? { media_path } : {}), ...(content_hash ? { content_hash } : {}) };
+}
+
 /** Ошибка глагола со своим кодом в ack (иначе всё сваливается в execution_failed). */
 export class AgentVerbError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  readonly media: OpenMediaRef;
+  constructor(code: string, message: string, media: OpenMediaRef = {}) {
     super(message);
     this.name = "AgentVerbError";
     this.code = code;
+    this.media = media;
   }
 }
 
 export function ackErrorFor(err: unknown): AgentAckError {
-  if (err instanceof AgentVerbError) return { code: err.code, message: err.message };
+  if (err instanceof AgentVerbError) return { code: err.code, message: err.message, ...openMediaFields(err.media) };
   return { code: "execution_failed", message: err instanceof Error ? err.message : String(err) };
 }
 
@@ -238,7 +272,7 @@ export function buildAck(input: {
   verb?: string | null;
   status: AgentAck["status"];
   error?: AgentAckError;
-  result?: OpenPlaylistResult;
+  result?: AckResult;
   at?: string;
 }): AgentAck {
   const ack: AgentAck = {
@@ -250,7 +284,7 @@ export function buildAck(input: {
     player_version: playerVersion(),
   };
   if (input.result) ack.result = input.result;
-  if (input.error) ack.error = { code: input.error.code, message: input.error.message };
+  if (input.error) ack.error = { code: input.error.code, message: input.error.message, ...openMediaFields(input.error) };
   return ack;
 }
 
@@ -303,8 +337,47 @@ export function openPlaylistVerdict(result: OpenPlaylistResult, isQuestion: bool
   return { ok: true };
 }
 
+export function isExportMarkersResult(r: AckResult): r is ExportMarkersResult {
+  return typeof (r as ExportMarkersResult).path === "string" && typeof (r as ExportMarkersResult).markers === "number";
+}
+
+export function isImportMarkersResult(r: AckResult): r is ImportMarkersResult {
+  return typeof (r as ImportMarkersResult).added === "number" && typeof (r as ImportMarkersResult).duplicates === "number";
+}
+
+/** Имя файла экспорта маркеров по id команды: рядом с playlists/, в exports/. */
+export function exportMarkersFileName(id: string): string {
+  return `${id}.markers.json`;
+}
+
+/** Папка exports/ рядом с playlists/ (корень данных приложения один, пути только от него). */
+export function exportsDirFor(playlistsDir: string): string {
+  const trimmed = playlistsDir.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const root = cut >= 0 ? trimmed.slice(0, cut) : trimmed;
+  return `${root}/exports`;
+}
+
+/** Что экспортировать: пока только открытое видео ("current"); "all" не поддерживается (честный отказ). */
+export function exportMarkersScope(args: Record<string, unknown>): "current" | null {
+  const scope = args.scope;
+  if (scope === undefined || scope === "current") return "current";
+  return null;
+}
+
 export function serializeAck(ack: AgentAck): string {
   return JSON.stringify(ack, null, 2);
+}
+
+/**
+ * Что сказать человеку после команды; null — ничего. args.quiet ставит тот, кто спрашивает
+ * плеер по расписанию: тогда видно только пришедшие маркеры.
+ */
+export function ackNotice(args: Record<string, unknown> | undefined, ack: AgentAck): string | null {
+  if (args?.quiet !== true) return describeAck(ack);
+  return ack.status === "done" && ack.result && isImportMarkersResult(ack.result) && ack.result.added > 0
+    ? describeAck(ack)
+    : null;
 }
 
 /** Строка для человека — не молчание (приёмка очереди). */
@@ -313,6 +386,14 @@ export function describeAck(ack: AgentAck): string {
   if (ack.status === "done") {
     const r = ack.result;
     if (!r) return `Agent: ${verb} — done.`;
+    if (isExportMarkersResult(r)) {
+      const file = r.path.split(/[\\/]/).pop() || r.path;
+      return `Agent: ${verb} — done: ${r.markers} marker${r.markers === 1 ? "" : "s"} → ${file}.`;
+    }
+    if (isImportMarkersResult(r)) {
+      const dup = r.duplicates > 0 ? `, ${r.duplicates} already present` : "";
+      return `Agent: ${verb} — done: ${r.added} added${dup}.`;
+    }
     const parts = [`${r.entries} entries`];
     if (r.questions > 0) parts.push(`${r.questions} questions → ${r.materialized} markers`);
     if (r.warnings.length > 0) parts.push(`${r.warnings.length} warning${r.warnings.length === 1 ? "" : "s"}`);

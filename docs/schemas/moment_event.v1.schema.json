@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:vetka:cut:moment_event:1",
+  "title": "Moment event v1",
+  "description": "One event on one moment of one media file: a comment, a star, a negative, a bracket, an approval, a return for rework, or a reply to another event. The shape is the Mark Player marker: every real export of the player (sidecar .sos.json 0.3, playlist markers 1, stored markers, Markers JSON) is a subset of it. Fields marked 'new' are optional additions of contract v1 and are absent in every export written by player 0.26.x. Unknown properties are allowed and must be kept by relays. Two rules between fields cannot be written in JSON Schema and live in x-semantic-rules.",
+  "x-contract": { "name": "vetka.cut.moment_event", "version": 1 },
+  "x-semantic-rules": [
+    { "id": "R1", "rule": "When both are present, end_sec must not be less than start_sec." },
+    { "id": "R2", "rule": "reply_to must not be equal to the event's own marker_id." }
+  ],
+  "type": "object",
+  "required": ["marker_id", "kind"],
+  "anyOf": [{ "required": ["start_sec"] }, { "required": ["anchor_sec"] }],
+  "additionalProperties": true,
+  "properties": {
+    "contract": {
+      "description": "New. Contract version of this event. Writers of v1 should set it; readers must not require it, because no export of player 0.26.x carries it.",
+      "type": "string",
+      "const": "vetka.cut.moment_event/1"
+    },
+    "marker_id": {
+      "description": "The event id. A relay that receives the same id twice keeps one event: delivery is at-least-once, the id makes it idempotent. Ids are unique per contract user (player, server, adapter), never reused for another event.",
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "description": "What the event is. favorite = a star, negative = a minus, in/out = bracket ends of the editing tool, comment = a text note, chat = a note from the chat window. New: approve = accepted, return = sent back for rework. A reply is not a kind: it is any event with a non-empty reply_to. Player 0.26.x reads an unknown kind as favorite, so approve and return must not be sent to those players as Markers JSON.",
+      "type": "string",
+      "enum": ["favorite", "negative", "in", "out", "comment", "chat", "approve", "return"]
+    },
+    "reply_to": {
+      "description": "The marker_id of the event this one answers. Empty string or absent = a root event. Player exports write an empty string.",
+      "type": "string"
+    },
+    "question_id": {
+      "description": "The id of the agent's question (question_playlist) that this event belongs to. Empty string or absent = not a question event.",
+      "type": "string"
+    },
+    "project_id": {
+      "description": "New in meaning. The project the moment belongs to. The stored player marker already carries the placeholder 'cut_demo': a receiver must not route by that value.",
+      "type": "string",
+      "minLength": 1
+    },
+    "asset_id": {
+      "description": "New. The id of the media asset in the receiver's own catalog (the player has only paths and hashes).",
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "description": "New. Which camera or which version of the picture the moment is on, for example 'camera_a' or 'cut_v2'. Not the envelope field of the same name in .sos.json, which names the writing application.",
+      "type": "string",
+      "minLength": 1
+    },
+    "media_path": {
+      "description": "Path of the media file on the writer's machine. Stored markers carry it; sidecar exports carry it once at the top of the file.",
+      "type": "string"
+    },
+    "content_hash": {
+      "description": "Content hash of the media file (player 0.22, form 'ch1:' and 64 hex digits). null or empty = unknown, honestly. A match of hashes beats a match of paths.",
+      "type": ["string", "null"],
+      "pattern": "^$|^[A-Za-z0-9]+:[0-9a-f]{64}$"
+    },
+    "start_sec": {
+      "description": "Start of the moment, seconds from the start of the file. Imported markers can have a negative value (anchor minus half a second, not clamped): a receiver clamps to 0 when it hands the value to an editor.",
+      "type": "number"
+    },
+    "end_sec": {
+      "description": "End of the moment, seconds from the start of the file. See rule R1.",
+      "type": "number"
+    },
+    "anchor_sec": {
+      "description": "The point of the moment, seconds from the start of the file. Older markers can lack it: read start_sec instead.",
+      "type": "number"
+    },
+    "fps": {
+      "description": "New. Frame rate of the media at the moment of writing, frames per second.",
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "label": {
+      "description": "Short name of the marker as shown in editors.",
+      "type": "string"
+    },
+    "text": {
+      "description": "The text of the comment. Empty for a star or a bracket.",
+      "type": "string"
+    },
+    "author": {
+      "description": "Free text, as in the player today. 'agent:<role>' marks an agent. Empty string = unknown.",
+      "type": "string"
+    },
+    "user_id": {
+      "description": "New. Stable id of the person or agent account on the server. The server decides rights by user_id, never by author.",
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "description": "New. What the writer was when it wrote: field, producer, editor, agent, client (the reviewer who is not on the team is a client). A claim of the writer: the server decides rights itself. The list is open, new roles do not change the contract version.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["field", "producer", "editor", "agent", "client"]
+    },
+    "station": {
+      "description": "New. Which machine or place the event came from, for example a cart, an edit bay or a phone.",
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at": {
+      "description": "When the event was written, ISO 8601. Empty string = unknown (sidecar exports write an empty string; comment markers of the player have none).",
+      "type": "string",
+      "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "updated_at": {
+      "description": "When the event was last changed, ISO 8601. Stored markers carry it.",
+      "type": "string",
+      "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  },
+  "$defs": {
+    "answer_record": {
+      "description": "One record of answers.json (answers_version 2) of a question playlist. answers.json is a derived extract of markers, not an event stream: verdict is the kind of the source marker (favorite, negative, comment), t_sec is its anchor_sec, confirmed_by its author, answered_at its created_at, marker_id the id of the source event when origin is present. A server consumes events, not answers.json.",
+      "type": "object",
+      "required": ["question_id", "verdict", "answered_at"],
+      "additionalProperties": true,
+      "properties": {
+        "question_id": { "type": "string", "minLength": 1 },
+        "verdict": { "type": "string", "enum": ["favorite", "negative", "comment"] },
+        "comment": { "type": "string" },
+        "choice": { "type": "string" },
+        "t_sec": { "type": "number" },
+        "in_sec": { "type": "number" },
+        "out_sec": { "type": "number" },
+        "confirmed_by": { "type": "string" },
+        "answered_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "origin": { "type": "string", "enum": ["operator_marker", "operator_range"] },
+        "marker_id": { "type": "string" },
+        "marker_out_id": { "type": "string" },
+        "marker_start_sec": { "type": "number" },
+        "marker_end_sec": { "type": "number" },
+        "contract": { "type": "string", "const": "vetka.cut.moment_event/1", "description": "Copied from the answering marker when it carries it; same meaning as the event field of the same name." },
+        "project_id": { "type": "string", "minLength": 1, "description": "Copied from the answering marker when it carries a real value (never the placeholder cut_demo)." },
+        "asset_id": { "type": "string", "minLength": 1, "description": "Copied from the answering marker when it carries it." },
+        "source": { "type": "string", "minLength": 1, "description": "Copied from the answering marker when it carries it." },
+        "fps": { "type": "number", "exclusiveMinimum": 0, "description": "Copied from the answering marker when it carries it." },
+        "user_id": { "type": "string", "minLength": 1, "description": "Who answered, as the answering marker names them. The server decides rights by user_id." },
+        "role": { "type": "string", "minLength": 1, "description": "What the answering person was, as the answering marker claims. A claim of the writer, not a right." },
+        "station": { "type": "string", "minLength": 1, "description": "Where the answer came from, as the answering marker says." }
+      }
+    }
+  }
+}
